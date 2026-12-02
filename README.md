@@ -1,5 +1,5 @@
 # VMC Replace Avatar
-VRCアバターから揺れものをMagicaCloth2に変換し出力したアバターデータを読み込み、  
+VRCアバターから揺れものをImitatedPhysicsに変換し出力したアバターデータを読み込み、  
 VRMと置き換えるVMCMod  
 BeatSaber用アバターとして使用することを想定しています。  
   
