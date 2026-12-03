@@ -15,7 +15,7 @@ namespace VMCReplaceAvatar
 {
     [VMCPlugin(
     Name: "VMC Replace Avatar",
-    Version: "0.4.0",
+    Version: "0.4.1",
     Author: "snow",
     Description: "VRMを別のアバターモデルで置き換えるMod",
     AuthorURL: "https://twitter.com/snow_mil",
@@ -129,17 +129,17 @@ namespace VMCReplaceAvatar
 
         private void LoadBurstLibrary()
         {
-            var burstLibraryPath = Path.Combine(Application.dataPath, "Plugins/x86_64/MagicaCloth2.burst.dll");
+            var burstLibraryPath = Path.Combine(Application.dataPath, "Plugins/x86_64/physics.burst.dll");
             ModLogger.Log($"Burst Library Path : {burstLibraryPath}");
             if (File.Exists(burstLibraryPath))
             {
                 if (!Unity.Burst.BurstRuntime.LoadAdditionalLibrary(burstLibraryPath))
-                    ModLogger.LogWarning("MagicaCloth2.burst.dll load failed.");
+                    ModLogger.LogWarning("physics.burst.dll load failed.");
                 else
-                    ModLogger.LogWarning("MagicaCloth2.burst.dll loaded.");
+                    ModLogger.LogWarning("physics.burst.dll loaded.");
             }
             else
-                ModLogger.LogWarning("MagicaCloth2.burst.dll not found.");
+                ModLogger.LogWarning("physics.burst.dll not found.");
         }
 
         private void LoadConfig()
