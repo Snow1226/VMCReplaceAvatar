@@ -15,7 +15,7 @@ namespace VMCReplaceAvatar
 {
     [VMCPlugin(
     Name: "VMC Replace Avatar",
-    Version: "0.4.2",
+    Version: "0.4.3",
     Author: "snow",
     Description: "VRMを別のアバターモデルで置き換えるMod",
     AuthorURL: "https://twitter.com/snow_mil",
@@ -63,11 +63,10 @@ namespace VMCReplaceAvatar
 
         private bool _displayUI;
 
-        private bool _disableVMCMouseMove = false;
+        //private bool _disableVMCMouseMove = false;
 
         private bool _debugLoad = false;
-        private bool _loadedAvatarIsDebugMode = false;
-
+        //private bool _loadedAvatarIsDebugMode = false;
         private bool _debugPose = false;
 
         private Color _buttonToggleColor = new Color(0.2f, 0.2f, 0.4f);
@@ -385,6 +384,11 @@ namespace VMCReplaceAvatar
                 _config.vrmAvatarMeshSettings.Add(_currentAvatarMeshSetting);
                 SaveConfig();
             }
+
+            if (!string.IsNullOrEmpty(_config.LastSelectedAvatarPath) && File.Exists(_config.LastSelectedAvatarPath))
+            {
+                LoadAvatar(_config.LastSelectedAvatarPath);
+            }
         }
 
         private GameObject InstantiateArmature(GameObject armatureObject,string objectName)
@@ -463,12 +467,18 @@ namespace VMCReplaceAvatar
             }
         }
 
-        private void LoadAvatar()
+        private void LoadAvatar(string avatarPath = "")
         {
-            var avatarPath = WindowsDialogs.OpenFileDialog("Select Avatar", ".avatar");
+            if (string.IsNullOrEmpty(avatarPath))
+            {
+                avatarPath = WindowsDialogs.OpenFileDialog("Select Avatar", ".avatar");
+            }
 
             if (avatarPath != null)
             {
+                _config.LastSelectedAvatarPath = avatarPath;
+                SaveConfig();
+
                 _avatarFileName = Path.GetFileNameWithoutExtension(avatarPath);
 
                 if (_scaleSyncTarget == null)
@@ -504,7 +514,6 @@ namespace VMCReplaceAvatar
                         _vrmPose.transform.localPosition = root.initialPosition;
                         _vrmPose.transform.localRotation = root.initialRotation;
                     }
-
                     _avatarModel = Instantiate(avatar, _vrmPose.transform.localPosition, _vrmPose.transform.localRotation);
                     _avatarModel.transform.localScale = _vrmPose.transform.localScale;
 
@@ -523,9 +532,24 @@ namespace VMCReplaceAvatar
                         Destroy(_avatarModel);
                         return;
                     }
+
+                    // Armatureの子に床コライダー等がいた場合、PositionConstraintScaleSyncで回転される前に回転させておく
+                    var avatarHips = _avatarModel.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips);
+                    if (avatarHips != null)
+                    {
+                        foreach (Transform child in armature.transform)
+                        {
+                            if (child != null && child != avatarHips)
+                            {
+                                child.localRotation = armature.transform.localRotation;
+                            }
+                        }
+                    }
                     armature.TargetConstraintObject = _vrmModel.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips).parent.gameObject;
                     armature.TargetScaleReferenceObject = _scaleSyncTarget;
                     armature.IsLocal = true;
+
+
 
                     // レイヤー移動
                     Transform[] transforms = _avatarModel.GetComponentsInChildren<Transform>(true);
@@ -645,7 +669,7 @@ namespace VMCReplaceAvatar
                                         rot.constraintActive = true;
                                         rot.enabled = true;
 
-                                        _loadedAvatarIsDebugMode = true;
+                                        //_loadedAvatarIsDebugMode = true;
                                     }
 
                                     if ((HumanBodyBones)bone == HumanBodyBones.Hips)

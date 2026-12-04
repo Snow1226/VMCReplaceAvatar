@@ -18,6 +18,8 @@ namespace VMCReplaceAvatar
 
         [JsonProperty] public List<VRMAvatarMeshSetting> vrmAvatarMeshSettings = new List<VRMAvatarMeshSetting>();
         [JsonProperty] public List<AvatarFloorOffset> avatarFloorOffsets = new List<AvatarFloorOffset>();
+
+        [JsonProperty] public string LastSelectedAvatarPath = "";
     }
 
     public class VRMAvatarMeshSetting
