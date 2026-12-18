@@ -38,6 +38,9 @@ namespace VMCReplaceAvatar
     public class AvatarFloorOffset
     {
         [JsonProperty] public string avatarName;
-        [JsonProperty] public float offset = 0f;
+        // A saved zero is valid. An absent offset needs automatic adjustment.
+        [JsonProperty] public float offset = float.NaN;
+        [JsonProperty] public string footwear;
+        [JsonProperty] public int footwearIndex = -1;
     }
 }

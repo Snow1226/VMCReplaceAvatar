@@ -15,7 +15,7 @@ namespace VMCReplaceAvatar
 {
     [VMCPlugin(
     Name: "VMC Replace Avatar",
-    Version: "0.4.3",
+    Version: "0.4.4",
     Author: "snow",
     Description: "VRMを別のアバターモデルで置き換えるMod",
     AuthorURL: "https://twitter.com/snow_mil",
@@ -45,7 +45,10 @@ namespace VMCReplaceAvatar
 
         private Vector2 _scrollPosition = Vector2.zero;
         private Vector2 _skinnedMeshScrollPosition = Vector2.zero;
-        private int _selectedSkinnedMeshToggle = 0;
+        private int _selectedSkinnedMeshToggle = -1;
+        private Coroutine _floorAdjustment;
+        private Transform _avatarArmature;
+        private AvatarFloorOffset _floorSetting;
 
         private ScaleSync _rootSync = null;
         private PositionConstraintScaleSync _avatarRootConstraintScaleSync = null;
@@ -572,38 +575,8 @@ namespace VMCReplaceAvatar
                             SetBlendshapeSync();
                     }
 
-                    //床面調整
-                    if (_vrmArmature != null)
-                    {
-                        try
-                        {
-                            if (_config.avatarFloorOffsets == null)
-                                _config.avatarFloorOffsets = new List<AvatarFloorOffset>();
-
-                            var avatarFloorOffset = _config.avatarFloorOffsets.Find(x => x.avatarName == _avatarFileName);
-
-                            if (avatarFloorOffset != null)
-                                _vrmArmature.transform.localPosition = new Vector3(_vrmArmature.transform.localPosition.x, avatarFloorOffset.offset, _vrmArmature.transform.localPosition.z);
-                            else
-                            {
-                                var floorHeight = GetFloorHeight(_avatarModel);
-                                AvatarFloorOffset avatarOffset = new AvatarFloorOffset()
-                                {
-                                    avatarName = _avatarFileName,
-                                    offset = floorHeight
-                                };
-                                _config.avatarFloorOffsets.Add(avatarOffset);
-                                _vrmArmature.transform.localPosition = new Vector3(_vrmArmature.transform.localPosition.x, -floorHeight, _vrmArmature.transform.localPosition.z);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            ModLogger.LogError($"Floor Height Adjustment Error : {ex.Message}");
-                            Destroy(_avatarModel);
-                            return;
-                        }
-                    }
-
+                    _avatarArmature = armature.transform;
+                    InitializeFloor();
                     //VRM Mesh非表示
                     Renderer[] vrmRenderers = _vrmModel.GetComponentsInChildren<Renderer>(true);
                     foreach (var renderer in vrmRenderers)
@@ -695,35 +668,155 @@ namespace VMCReplaceAvatar
 
         }
 
-        private float GetFloorHeight(GameObject avatar)
+        private void InitializeFloor()
         {
-            float floorHeight = float.MaxValue;
+            CancelAdjustment();
+            _skinnedMeshScrollPosition = Vector2.zero;
+            _selectedSkinnedMeshToggle = -1;
+            if (_config.avatarFloorOffsets == null)
+                _config.avatarFloorOffsets = new List<AvatarFloorOffset>();
+
+            _floorSetting = _config.avatarFloorOffsets.Find(x => x != null && x.avatarName == _avatarFileName);
+            if (_floorSetting != null && _floorSetting.offset >= -0.5f && _floorSetting.offset <= 0.5f)
+            {
+                var meshes = _avatarModel.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                int i = _floorSetting.footwearIndex;
+                _selectedSkinnedMeshToggle = i >= 0 && i < meshes.Length && meshes[i].name == _floorSetting.footwear
+                    ? i : Array.FindIndex(meshes, m => m.name == _floorSetting.footwear);
+                SetArmatureY(_floorSetting.offset);
+                return;
+            }
+
+            SetArmatureY(0f);
+            StartAdjustment(-1);
+        }
+
+        private void CancelAdjustment()
+        {
+            if (_floorAdjustment != null)
+                StopCoroutine(_floorAdjustment);
+            _floorAdjustment = null;
+        }
+
+        private void StartAdjustment(int selection)
+        {
+            CancelAdjustment();
+            _floorAdjustment = StartCoroutine(AdjustFloor(selection));
+        }
+
+        private void SetArmatureY(float y)
+        {
+            var position = _vrmArmature.transform.localPosition;
+            position.y = y;
+            _vrmArmature.transform.localPosition = position;
+        }
+
+        private void SaveFloor(SkinnedMeshRenderer mesh = null, int index = -1)
+        {
+            if (_floorSetting == null)
+            {
+                _floorSetting = new AvatarFloorOffset { avatarName = _avatarFileName };
+                _config.avatarFloorOffsets.Add(_floorSetting);
+            }
+            _floorSetting.offset = _vrmArmature.transform.localPosition.y;
+            if (mesh != null)
+            {
+                _floorSetting.footwear = mesh.name;
+                _floorSetting.footwearIndex = index;
+                _selectedSkinnedMeshToggle = index;
+            }
+        }
+
+        private System.Collections.IEnumerator AdjustFloor(int selection)
+        {
+            // Allow position sync, animation constraints and skinning to settle.
+            for (int frame = 0; frame < 3; frame++)
+                yield return null;
+            yield return new WaitForEndOfFrame();
+            if (_avatarModel == null || _avatarArmature == null || _vrmArmature == null)
+                yield break;
+
+            var meshes = _avatarModel.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            if (!GetFloorHeight(meshes, selection, out float height, out int index))
+                yield break;
+
+            // PositionConstraintScaleSync copies the local Armature position.
+            float scale = _avatarArmature.parent.TransformVector(Vector3.up).y;
+            if (Mathf.Abs(scale) < 0.00001f)
+                yield break;
+
+            float target = _avatarArmature.localPosition.y - height / scale;
+            SetArmatureY(Mathf.Clamp(target, -0.5f, 0.5f));
+            SaveFloor(meshes[index], index);
+            ModLogger.Log($"Adjust {_avatarFileName} / {meshes[index].name} Y={height:F6} Armature={_floorSetting.offset:F6}");
+            _floorAdjustment = null;
+        }
+
+        private bool GetFloorHeight(SkinnedMeshRenderer[] meshes, int selection, out float height, out int index)
+        {
+            height = float.PositiveInfinity;
+            index = -1;
+            var baked = new Mesh();
             try
             {
-                SkinnedMeshRenderer[] skinnedMeshRenderers = avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-                foreach (var renderer in skinnedMeshRenderers)
+                for (int i = 0; i < meshes.Length; i++)
                 {
-                    Vector3[] vertices = renderer.sharedMesh?.vertices;
-                    List<Vector3> worldVertices = new List<Vector3>();
+                    var renderer = meshes[i];
+                    if (renderer == null || renderer.sharedMesh == null ||
+                        (selection >= 0 ? i != selection : !renderer.enabled || !renderer.gameObject.activeInHierarchy))
+                        continue;
 
-                    if (vertices != null && vertices.Length > 0)
+                    try
                     {
-                        foreach (var vertex in vertices)
-                            worldVertices.Add(renderer.gameObject.transform.TransformPoint(vertex));
-                        var min = worldVertices.Min(m => m.y);
-                        if (min < floorHeight)
-                            floorHeight = min;
-                    }
-                    else
-                        ModLogger.LogWarning($"GetFloorHeight : No vertices found in {renderer.gameObject.name}");
-                }
+                        float y = MeasureBottom(renderer, baked);
+                        if (y >= height)
+                            continue;
 
+                        // Some accessories have vertices outside the Armature hierarchy.
+                        // Only accept a bottom that actually moves with the Armature.
+                        var original = _avatarArmature.position;
+                        try
+                        {
+                            _avatarArmature.position = original + Vector3.up * 0.01f;
+                            float movement = MeasureBottom(renderer, baked) - y;
+                            if (Mathf.Abs(movement - 0.01f) > 0.0001f)
+                                continue;
+                        }
+                        finally
+                        {
+                            _avatarArmature.position = original;
+                        }
+                        height = y;
+                        index = i;
+                    }
+                    catch (Exception ex)
+                    {
+                        ModLogger.LogWarning($"GetFloorHeight {renderer.name} : {ex.Message}");
+                    }
+                }
             }
-            catch (Exception e)
+            finally
             {
-                ModLogger.LogError($"GetFloorHeight Error : {e.Message}");
+                Destroy(baked);
             }
-            return floorHeight;
+            if (index < 0)
+                ModLogger.LogWarning("GetFloorHeight : No valid vertices");
+            return index >= 0;
+        }
+        private static float MeasureBottom(SkinnedMeshRenderer renderer, Mesh baked)
+        {
+            // BakeMesh also works when Read/Write is disabled on the source.
+            baked.Clear();
+            renderer.BakeMesh(baked);
+            var matrix = renderer.transform.localToWorldMatrix;
+            float bottom = float.PositiveInfinity;
+            foreach (var vertex in baked.vertices)
+            {
+                float y = matrix.MultiplyPoint3x4(vertex).y;
+                if (y < bottom && !float.IsInfinity(y))
+                    bottom = y;
+            }
+            return bottom;
         }
 
         private void OnGUI()
@@ -901,7 +994,12 @@ namespace VMCReplaceAvatar
 
                                 offset = Mathf.Clamp(offset, -0.5f, 0.5f);
                                 if (offset != _vrmArmature.transform.localPosition.y)
-                                    _vrmArmature.transform.localPosition = new Vector3(_vrmArmature.transform.localPosition.x, offset, _vrmArmature.transform.localPosition.z);
+                                {
+                                    CancelAdjustment();
+                                    SetArmatureY(offset);
+                                    if (_avatarModel != null)
+                                        SaveFloor();
+                                }
                                 if (_avatarModel != null)
                                 {
                                     GUILayout.Space(5);
@@ -913,13 +1011,7 @@ namespace VMCReplaceAvatar
                                         {
                                             GUILayout.Label("Select footwear");
                                             if (GUILayout.Button("Adjust"))
-                                            {
-                                                var offsetValue = GetFloorHeight(meshes[_selectedSkinnedMeshToggle].gameObject);
-                                                offsetValue = Mathf.Clamp(offsetValue, -0.5f, 0.5f);
-
-                                                ModLogger.Log($"Selected Mesh : {meshes[_selectedSkinnedMeshToggle].gameObject.name} / Offset Value : {offsetValue}");
-                                                _vrmArmature.transform.localPosition = new Vector3(_vrmArmature.transform.localPosition.x, -offsetValue, _vrmArmature.transform.localPosition.z);
-                                            }
+                                                StartAdjustment(_selectedSkinnedMeshToggle);
                                         }
                                         _skinnedMeshScrollPosition = GUILayout.BeginScrollView(_skinnedMeshScrollPosition, GUILayout.Height(140));
                                         var toggleCount = 0;
@@ -932,8 +1024,6 @@ namespace VMCReplaceAvatar
                                         GUILayout.EndScrollView();
                                     }
                                 }
-                                if (_avatarFileName != null)
-                                    _config.avatarFloorOffsets.Find(x => x.avatarName == _avatarFileName).offset = offset;
 
                                 GUILayout.Space(10);
 
