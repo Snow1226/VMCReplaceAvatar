@@ -27,16 +27,19 @@ Avatar Changeボタンを押して、事前にVRC用Projectから出力したア
 ※現状キャリブレーション前に呼び出さないと位置が正常になりません。  
   
 ## 設定
-<img width="738" height="720" alt="image" src="https://github.com/user-attachments/assets/3e18a346-e532-4b2c-ac6d-c8736d6f3e23" />
+<img width="1283" height="749" alt="image" src="https://github.com/user-attachments/assets/3bef98f3-14ff-4827-a041-16c3c53c91ae" />
+
+### AvatarChange  
+[Physics Converter](https://github.com/Snow1226/PhysicsConverter)で出力したアバターを読み込みます。  
+VRMのロードをしていなくてもロードできるようになりました。
+内部的にVRM1を生成しています。BlendShapeはある程度は自動割り当てしますが、BlendsShapeProxt Setupから手動設定と保存、読み込みができます。
+BlendShape設定済みのVRMを先にVMC側でロードしておく今までの動作も可能です。
 
 ### Avatar Self Scaling  
 VirtualMotionCaptureはキャリブレーション後に身長に合わせるために、  
 カメラの位置が実際の位置よりアバターに近づきます。  
 そのためBeatSaberでカメラに寄るとカメラ位置より手前でアバターが消失するため、
 チェックを入れるとカメラ位置を本来の位置（SpoutCameraのみ）に戻し、アバターそのもののサイズを調整します。
-
-### AvatarChange  
-[Physics Converter](https://github.com/Snow1226/PhysicsConverter)で出力したアバターを読み込みます。  
   
 ### Display Dummy Floor  
 VirtualMotionCapture内に床を表示します。SpoutCameraには映りません。
@@ -57,6 +60,12 @@ VirtualMotionCapture内に床を表示します。SpoutCameraには映りませ�
 "Ignore Sync if initial value"にチェックを入れると読み込んだアバターのBlendShapeが0でないものは同期しなくなります。  
 （顔や目の形変更等のBlendshape想定）  
 VRM出力時に不要なシェイプを削除している場合は不要なはずです。  
+
+### BlendShapeProxy Setup
+<img width="1276" height="748" alt="image" src="https://github.com/user-attachments/assets/b1c56b38-96f0-4d0f-a3e5-30e5e62f1f47" />
+VRM BlendShapeProxyと顔のBlendShapeの割り当てが可能です。
+SaveVRMで生成したVRMに保存されます。
+Load、Save JSONで別ファイルに保存できます。アバターの反映にはSaveVRMが必要です。
   
 ### Display UI at Startup  
 VirtualMotionCapture起動時にこのUIを表示するかどうかを選択します。  
