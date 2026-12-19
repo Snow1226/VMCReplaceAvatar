@@ -25,6 +25,16 @@ namespace VMCReplaceAvatar
         private Config _config;
         private VRMAvatarMeshSetting _currentAvatarMeshSetting;
         private GameObject _vrmModel = null;
+        private bool _startupConfigSeen;
+        private string _startupVrmPath;
+        private bool _generatingVrm;
+        private string _pendingVrmPath;
+        private string _pendingAvatarPath;
+        private GameObject _preparedAvatar;
+        private BlendShapeSetup _setup;
+        private bool _ownsTrackingVrm;
+        private bool _canEditExpressions;
+        private string _loadedAvatarPath;
         private GameObject _vrmArmature = null;
         private GameObject _vrmPose = null;
         private GameObject _vrmPoseRoot = null;
@@ -61,18 +71,16 @@ namespace VMCReplaceAvatar
 
         private FloorOffset _floorOffset;
         private string _address;
-        private int _port;
-        private int _lightPort;
+        private string _port;
+        private string _lightPort;
 
         private bool _displayUI;
 
-        //private bool _disableVMCMouseMove = false;
 
         private bool _debugLoad = false;
         //private bool _loadedAvatarIsDebugMode = false;
         private bool _debugPose = false;
 
-        private Color _buttonToggleColor = new Color(0.2f, 0.2f, 0.4f);
         
         private bool _replaceAvatarUIEnable = true;
         private bool _lightUIEnable = false;
@@ -88,6 +96,10 @@ namespace VMCReplaceAvatar
             ModLogger = new Logger();
 
             LoadConfig();
+            var controller = FindObjectOfType<ControlWPFWindow>();
+            if (controller != null && !string.IsNullOrEmpty(controller.lastLoadedConfigPath))
+                OnConfigLoaded(controller.lastLoadedConfigPath);
+            VMCEvents.OnLoadedConfigPathChanged += OnConfigLoaded;
             VMCEvents.OnModelLoaded += OnModelLoaded;
             VMCEvents.AfterApplyMotion += AfterApplyMotion;
 
@@ -105,8 +117,8 @@ namespace VMCReplaceAvatar
             _floorOffset = new GameObject("FloorOffset").AddComponent<FloorOffset>();
             _floorOffset.Config = _config;
             _address = _config.FloorOffsetSenderAddress;
-            _port = _config.FloorOffsetPort;
-            _lightPort = _config.LightReceivePort;
+            _port = _config.FloorOffsetPort.ToString();
+            _lightPort = _config.LightReceivePort.ToString();
 
             _displayUI = _config.DisplayUIatStartup;
 
@@ -124,6 +136,10 @@ namespace VMCReplaceAvatar
 
         private void OnDestroy()
         {
+            if (_panelSkin) Destroy(_panelSkin);
+            foreach (var texture in _uiTextures) Destroy(texture);
+            _setup?.Suspend();
+            VMCEvents.OnLoadedConfigPathChanged -= OnConfigLoaded;
             VMCEvents.OnModelLoaded -= OnModelLoaded;
             VMCEvents.AfterApplyMotion -= AfterApplyMotion;
             SaveConfig();
@@ -159,24 +175,28 @@ namespace VMCReplaceAvatar
 
         private void SaveConfig()
         {
-            if (_currentAvatarMeshSetting == null) return;
-            var avatarMeshSetting = _config.vrmAvatarMeshSettings.FindIndex(x => x != null && x.avatarName == _currentModelName);
-            if (avatarMeshSetting >= 0)
-                _config.vrmAvatarMeshSettings[avatarMeshSetting] = _currentAvatarMeshSetting;
-            else
-                _config.vrmAvatarMeshSettings.Add(_currentAvatarMeshSetting);
+            if (_config == null) return;
+            if (_currentAvatarMeshSetting != null)
+            {
+                var avatarMeshSetting = _config.vrmAvatarMeshSettings.FindIndex(x => x != null && x.avatarName == _currentModelName);
+                if (avatarMeshSetting >= 0)
+                    _config.vrmAvatarMeshSettings[avatarMeshSetting] = _currentAvatarMeshSetting;
+                else
+                    _config.vrmAvatarMeshSettings.Add(_currentAvatarMeshSetting);
+            }
 
             string dllDirectory = Directory.GetParent(System.Reflection.Assembly.GetExecutingAssembly().Location).FullName;
             File.WriteAllText(Path.Combine(dllDirectory, "VMCReplaceAvatar.json"), JsonConvert.SerializeObject(_config, Formatting.Indented));
 
-            //BlendShape Sync
-            SetBlendshapeSync();
+            // Keep the paused sync components alive while the editor owns the weights.
+            if (_setup == null) SetBlendshapeSync();
         }
 
         [OnSetting]
         public void OnSetting()
         {
             _displayUI = true;
+            if (isActiveAndEnabled) _setup?.Resume();
         }
 
         private void SetBlendshapeSync()
@@ -310,12 +330,40 @@ namespace VMCReplaceAvatar
             if(_vrmModel != null && _scaleSyncTarget != null)
                 if(_scaleSyncTarget.transform.localScale != Vector3.zero)
                     AfterApplyMotion(_vrmModel);
+            if (_displayUI) _setup?.Preview();
+        }
+
+        private void OnConfigLoaded(string configPath)
+        {
+            // VMC starts importing asynchronously, then reports the configuration path.
+            // A later settings switch must not arm automatic restoration again.
+            _startupVrmPath = _startupConfigSeen ? null : VMC.Settings.Current?.VRMPath;
+            _startupConfigSeen = true;
         }
 
         private void OnModelLoaded(GameObject currentModel)
         {
-            if (_avatarModel != null)
-                Destroy(_avatarModel);
+            _setup?.Suspend();
+            _setup = null;
+            _loadedAvatarPath = null;
+            _canEditExpressions = false;
+            _ownsTrackingVrm = false;
+            string loadedPath = VMC.Settings.Current.VRMPath;
+            bool restoreAvatar = !string.IsNullOrEmpty(_startupVrmPath) &&
+                string.Equals(loadedPath, _startupVrmPath, StringComparison.OrdinalIgnoreCase);
+            _startupConfigSeen = true;
+            _startupVrmPath = null;
+            bool generatedNow = _preparedAvatar != null && !string.IsNullOrEmpty(_pendingVrmPath) &&
+                string.Equals(loadedPath, _pendingVrmPath, StringComparison.OrdinalIgnoreCase);
+
+            CancelAdjustment();
+            if (_rootObject != null) Destroy(_rootObject);
+            else if (_avatarModel != null) Destroy(_avatarModel);
+            _rootObject = null;
+            _avatarModel = null;
+            _footwearNames = Array.Empty<string>();
+            _avatarArmature = null;
+            _floorSetting = null;
 
             if(_vrmPose != null)
                 Destroy(_vrmPose);
@@ -369,13 +417,31 @@ namespace VMCReplaceAvatar
             }
 
             var avatarMeshSetting = _config.vrmAvatarMeshSettings.Find(x => x != null && x.avatarName == _currentModelName);
-            if (avatarMeshSetting != null)
-                _currentAvatarMeshSetting = avatarMeshSetting;
-            else
+            _currentAvatarMeshSetting = avatarMeshSetting ?? new VRMAvatarMeshSetting { avatarName = _currentModelName };
+            bool trackingVrm = generatedNow || (!string.IsNullOrEmpty(loadedPath) &&
+                string.Equals(Path.GetDirectoryName(loadedPath), TrackingVrm.DirectoryPath, StringComparison.OrdinalIgnoreCase));
+            _ownsTrackingVrm = generatedNow || (restoreAvatar && trackingVrm);
+            if (trackingVrm)
             {
-                _currentAvatarMeshSetting = new VRMAvatarMeshSetting() { avatarName = _currentModelName };
-                Renderer[] renderers = currentModel.GetComponentsInChildren<Renderer>(true);
-                foreach (var renderer in renderers)
+                // Keep the weight-only triangles hidden even without a display avatar.
+                foreach (var renderer in currentModel.GetComponentsInChildren<Renderer>(true))
+                    renderer.enabled = false;
+                // Rebuild the UI from the actual imported meshes, removing obsolete markers.
+                var previous = _currentAvatarMeshSetting.meshSettings;
+                _currentAvatarMeshSetting.meshSettings = currentModel.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                    .Where(r => r.sharedMesh != null && r.sharedMesh.blendShapeCount > 0)
+                    .Select(r => r.name).Distinct()
+                    .Select(name => new MeshSetting
+                    {
+                        meshName = name,
+                        isSync = generatedNow || (previous.Find(x => x.meshName == name)?.isSync ?? true)
+                    }).ToList();
+                _scrollPosition = Vector2.zero;
+                SaveConfig();
+            }
+            else if (avatarMeshSetting == null)
+            {
+                foreach (var renderer in currentModel.GetComponentsInChildren<Renderer>(true))
                 {
                     MeshSetting meshSetting = new MeshSetting()
                     {
@@ -384,11 +450,27 @@ namespace VMCReplaceAvatar
                     };
                     _currentAvatarMeshSetting.meshSettings.Add(meshSetting);
                 }
-                _config.vrmAvatarMeshSettings.Add(_currentAvatarMeshSetting);
                 SaveConfig();
             }
 
-            if (!string.IsNullOrEmpty(_config.LastSelectedAvatarPath) && File.Exists(_config.LastSelectedAvatarPath))
+            if (generatedNow)
+            {
+                var prepared = _preparedAvatar;
+                _preparedAvatar = null;
+                try
+                {
+                    LoadAvatar(_pendingAvatarPath, prepared);
+                }
+                catch (Exception ex)
+                {
+                    ModLogger.LogError($"Failed to apply avatar to generated VRM: {ex}");
+                }
+                finally
+                {
+                    if (_avatarModel != prepared) Destroy(prepared);
+                }
+            }
+            else if (restoreAvatar && File.Exists(_config.LastSelectedAvatarPath))
             {
                 LoadAvatar(_config.LastSelectedAvatarPath);
             }
@@ -436,11 +518,13 @@ namespace VMCReplaceAvatar
         {
             // FPSを計算
             _deltaTime += (Time.unscaledDeltaTime - _deltaTime) * 0.1f;
-            float msec = _deltaTime * 1000.0f;
-            float fps = 1.0f / _deltaTime;
-            _fpsText = string.Format("{0:0.} FPS ({1:0.0} ms)", fps, msec);
+            if (_displayUI && Time.unscaledTime >= _nextFpsRefresh)
+            {
+                _nextFpsRefresh = Time.unscaledTime + 0.25f;
+                _fpsText = string.Format("{0:0} FPS ({1:0.0} ms)", 1f / Mathf.Max(_deltaTime, 0.00001f), _deltaTime * 1000f);
+            }
 
-            if (Input.GetKeyDown(KeyCode.S))
+            if ((_setup == null || !_displayUI) && Input.GetKeyDown(KeyCode.S))
             {
                 _config.avatarSelfScaling = !_config.avatarSelfScaling;
                 SaveConfig();
@@ -467,20 +551,154 @@ namespace VMCReplaceAvatar
             if (Input.GetKeyDown(KeyCode.Tab))
             {
                 _displayUI = !_displayUI;
+                if (_displayUI) _setup?.Resume();
+                else _setup?.Suspend();
             }
         }
 
-        private void LoadAvatar(string avatarPath = "")
+        private static GameObject LoadAvatarPrefab(string path)
         {
-            if (string.IsNullOrEmpty(avatarPath))
+            var bundle = AssetBundle.LoadFromFile(path);
+            if (bundle == null) throw new InvalidDataException($"Cannot open avatar bundle: {path}");
+            try
             {
-                avatarPath = WindowsDialogs.OpenFileDialog("Select Avatar", ".avatar");
+                var names = bundle.GetAllAssetNames();
+                var name = names.FirstOrDefault(n => n.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                    ?? names.FirstOrDefault();
+                var prefab = name == null ? null : bundle.LoadAsset<GameObject>(name);
+                if (prefab == null) throw new InvalidDataException($"No avatar prefab in {path}");
+                return prefab;
+            }
+            finally
+            {
+                bundle.Unload(false);
+            }
+        }
+
+        private string GetOrCreateTrackingVrm(GameObject avatar, string path, List<AvatarExpressionBinding> edits)
+        {
+            var source = new FileInfo(path);
+            if (_config.generatedVrms == null) _config.generatedVrms = new List<GeneratedVrmEntry>();
+            var entries = _config.generatedVrms;
+            var entry = entries.Find(x => x != null && x.Matches(source));
+            var cached = edits == null ? TrackingVrm.FindCached(entry?.vrmFileName) : null;
+            if (cached != null)
+            {
+                ModLogger.Log($"Reusing tracking VRM: {source.Name} -> {entry.vrmFileName}");
+                return cached;
             }
 
-            if (avatarPath != null)
+            var setup = edits ?? entry?.expressions;
+            var generated = TrackingVrm.Export(avatar, source.FullName, ModLogger, setup);
+            entries.RemoveAll(x => x == null || string.Equals(x.avatarPath, source.FullName, StringComparison.OrdinalIgnoreCase));
+            entries.Add(new GeneratedVrmEntry
+            {
+                formatVersion = GeneratedVrmEntry.CurrentFormat,
+                expressions = setup,
+                avatarPath = source.FullName,
+                avatarSize = source.Length,
+                avatarLastWriteUtcTicks = source.LastWriteTimeUtc.Ticks,
+                vrmFileName = Path.GetFileName(generated)
+            });
+            SaveConfig();
+            ModLogger.Log($"Generated tracking VRM: {source.Name} -> {generated}");
+            return generated;
+        }
+
+        private void ChangeAvatar()
+        {
+            if (_generatingVrm) return;
+            var path = WindowsDialogs.OpenFileDialog("Select Avatar", ".avatar");
+            if (string.IsNullOrEmpty(path)) return;
+            if (_vrmModel != null)
+            {
+                LoadAvatar(path);
+                return;
+            }
+            ImportTrackingVrm(path, null);
+        }
+
+        private async void ImportTrackingVrm(string path, List<AvatarExpressionBinding> edits)
+        {
+            if (_generatingVrm) return;
+            var previousModel = _vrmModel;
+            var controller = FindObjectOfType<ControlWPFWindow>();
+            if (controller == null || controller.server == null)
+            {
+                if (_setup != null) _setup.Error = "VMC control panel unavailable.";
+                ModLogger.LogError("The VMC control panel connection is unavailable.");
+                return;
+            }
+
+            _generatingVrm = true;
+            string previousPath = VMC.Settings.Current.VRMPath;
+            bool sentPath = false;
+            try
+            {
+                _preparedAvatar = Instantiate(LoadAvatarPrefab(path), Vector3.zero, Quaternion.identity);
+                _pendingAvatarPath = path;
+                _pendingVrmPath = GetOrCreateTrackingVrm(_preparedAvatar, path, edits);
+                _preparedAvatar.SetActive(false);
+
+                // Mirror VMC's ApplySettings. ImportVRM dispatches OnModelLoaded,
+                // which consumes the prepared instance instead of the previous avatar.
+                await controller.server.SendCommandAsync(new UnityMemoryMappedFile.PipeCommands.LoadVRMPath { Path = _pendingVrmPath });
+                sentPath = true;
+                if (this == null || _vrmModel != previousModel) return;
+                await controller.ImportVRM(_pendingVrmPath);
+                if (this == null) return;
+                if (_vrmModel == null || _preparedAvatar != null || _avatarModel == null ||
+                    !string.Equals(VMC.Settings.Current.VRMPath, _pendingVrmPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_setup != null) _setup.Error = "Import failed. See the mod log.";
+                    ModLogger.LogError("Generated VRM was not applied to the selected avatar.");
+                    return;
+                }
+                var notify = controller.VRMmetaLoadedAction;
+                if (notify != null)
+                {
+                    var loaded = _vrmModel;
+                    var meta = await controller.LoadVRMMetaAsync(_pendingVrmPath);
+                    if (this != null && loaded != null && loaded == _vrmModel) notify(meta);
+                }
+                ModLogger.Log("Generated VRM import completed.");
+            }
+            catch (Exception ex)
+            {
+                if (_setup != null) _setup.Error = "Could not apply setup. See the mod log.";
+                ModLogger.LogError($"Avatar to VRM conversion or import failed: {ex}");
+            }
+            finally
+            {
+                if (_preparedAvatar != null) Destroy(_preparedAvatar);
+                if (sentPath && _vrmModel == previousModel && controller != null)
+                {
+                    try
+                    {
+                        if (VMC.Settings.Current.VRMPath == _pendingVrmPath)
+                            VMC.Settings.Current.VRMPath = previousPath;
+                        await controller.server.SendCommandAsync(new UnityMemoryMappedFile.PipeCommands.LoadVRMPath { Path = VMC.Settings.Current.VRMPath });
+                    }
+                    catch (Exception ex)
+                    {
+                        ModLogger.LogError($"Failed to restore VMC VRM path: {ex}");
+                    }
+                }
+                _preparedAvatar = null;
+                _pendingVrmPath = null;
+                _pendingAvatarPath = null;
+                _generatingVrm = false;
+            }
+        }
+
+        private void LoadAvatar(string avatarPath, GameObject prepared = null)
+        {
+            if (!string.IsNullOrEmpty(avatarPath))
             {
                 _config.LastSelectedAvatarPath = avatarPath;
                 SaveConfig();
+
+                if (_vrmModel == null || _vrmPose == null) return;
 
                 _avatarFileName = Path.GetFileNameWithoutExtension(avatarPath);
 
@@ -498,13 +716,7 @@ namespace VMCReplaceAvatar
                 _rootSync.config = _config;
                 _rootSync.TargetTransform = GameObject.Find("HandTrackerRoot").transform;
 
-                string dllDirectory = Directory.GetParent(System.Reflection.Assembly.GetExecutingAssembly().Location).FullName;
-
-                AssetBundle asset = AssetBundle.LoadFromFile(avatarPath);
-                asset.GetAllAssetNames().ToList().ForEach(x => ModLogger.Log(x));
-
-                GameObject avatar = asset.LoadAsset<GameObject>(asset.GetAllAssetNames()[0]);
-                asset.Unload(false);
+                GameObject avatar = prepared != null ? prepared : LoadAvatarPrefab(avatarPath);
                 if (avatar != null && _vrmPose != null && _vrmModel != null)
                 {
                     if (_avatarModel != null)
@@ -517,7 +729,15 @@ namespace VMCReplaceAvatar
                         _vrmPose.transform.localPosition = root.initialPosition;
                         _vrmPose.transform.localRotation = root.initialRotation;
                     }
-                    _avatarModel = Instantiate(avatar, _vrmPose.transform.localPosition, _vrmPose.transform.localRotation);
+                    _avatarModel = prepared != null ? prepared :
+                        Instantiate(avatar, _vrmPose.transform.localPosition, _vrmPose.transform.localRotation);
+                    _loadedAvatarPath = avatarPath;
+                    var sourceFile = new FileInfo(avatarPath);
+                    _canEditExpressions = _ownsTrackingVrm && sourceFile.Exists &&
+                        _config.generatedVrms?.Exists(entry => entry != null && entry.Matches(sourceFile) &&
+                            string.Equals(entry.vrmFileName, Path.GetFileName(VMC.Settings.Current.VRMPath),
+                                StringComparison.OrdinalIgnoreCase)) == true;
+                    if (prepared != null) _avatarModel.SetActive(true);
                     _avatarModel.transform.localScale = _vrmPose.transform.localScale;
 
                     _avatarModel.transform.SetParent(_rootObject.transform);
@@ -564,6 +784,8 @@ namespace VMCReplaceAvatar
 
                     // BlendShapeSync追加
                     Renderer[] newRenderers = _avatarModel.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                    _footwearNames = Array.ConvertAll(newRenderers, renderer => renderer.name);
+                    _skinnedMeshScrollPosition = Vector2.zero;
                     foreach (var renderer in newRenderers)
                     {
                         if (renderer != null)
@@ -571,9 +793,8 @@ namespace VMCReplaceAvatar
                         else
                             ModLogger.LogError($"Renderer is not SkinnedMeshRenderer : {renderer.gameObject.name}");
 
-                        if (_currentAvatarMeshSetting.meshSettings.Find(x => x.meshName == renderer.gameObject.name)?.isSync == true)
-                            SetBlendshapeSync();
                     }
+                    SetBlendshapeSync();
 
                     _avatarArmature = armature.transform;
                     InitializeFloor();
@@ -583,7 +804,6 @@ namespace VMCReplaceAvatar
                     {
                         renderer.enabled = false;
                     }
-
                     Animator avatarAnimator = _avatarModel.GetComponent<Animator>();
                     Animator poseAnimator = _vrmPose.GetComponent<Animator>();
 
@@ -819,283 +1039,434 @@ namespace VMCReplaceAvatar
             return bottom;
         }
 
-        private void OnGUI()
+        private GUISkin _panelSkin;
+        private GUIStyle _heading, _primary, _value;
+        private readonly List<Texture2D> _uiTextures = new List<Texture2D>();
+        private Vector2 _panelScroll;
+
+        private Texture2D Solid(byte r, byte g, byte b)
         {
-            if (_vrmModel != null && _vrmArmature != null && _displayUI)
+            var texture = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
+            texture.SetPixel(0, 0, new Color32(r, g, b, 255));
+            texture.Apply(false, true);
+            _uiTextures.Add(texture);
+            return texture;
+        }
+
+        private void CreatePanelSkin()
+        {
+            _panelSkin = Instantiate(GUI.skin);
+            _panelSkin.hideFlags = HideFlags.HideAndDontSave;
+            var panel = Solid(23, 30, 43);
+            var field = Solid(12, 18, 29);
+            var button = Solid(48, 62, 83);
+            var hover = Solid(65, 84, 110);
+            var active = Solid(12, 112, 112);
+            var highlight = Solid(18, 133, 129);
+            var accent = new Color32(105, 230, 209, 255);
+
+            var box = _panelSkin.box;
+            box.border = new RectOffset();
+            box.normal.background = panel;
+            box.padding = new RectOffset(12, 12, 10, 10);
+            var action = _panelSkin.button;
+            action.border = new RectOffset();
+            action.padding = new RectOffset(6, 6, 5, 5);
+            action.normal.background = button;
+            action.hover.background = hover;
+            action.active.background = action.onNormal.background = active;
+            action.onHover.background = action.onActive.background = highlight;
+            action.normal.textColor = action.onNormal.textColor = Color.white;
+            var input = _panelSkin.textField;
+            input.border = new RectOffset();
+            input.normal.background = input.hover.background = input.focused.background = field;
+            input.padding = new RectOffset(7, 7, 5, 5);
+            _panelSkin.label.normal.textColor = new Color32(222, 231, 245, 255);
+            _panelSkin.toggle.onNormal.textColor = accent;
+            _heading = new GUIStyle(_panelSkin.label) { fontSize = 15 };
+            _heading.normal.textColor = accent;
+            _primary = new GUIStyle(action);
+            _primary.normal.background = active;
+            _primary.hover.background = highlight;
+            _value = new GUIStyle(_panelSkin.label);
+            _value.normal.textColor = accent;
+        }
+
+        private ControlWPFWindow _vmcWindow;
+        private ControlWPFWindow _blockedWindow;
+        private CameraMouseControl _blockedCamera;
+        private readonly Rect[] _panelRects = new Rect[3];
+        private int _panelCount;
+        private Rect _panelViewport, _toolbarRect, _scrollbarRect;
+        private Vector2 _guiOrigin;
+        private bool _mouseCaptured;
+        private Coroutine _mouseGuard;
+
+        private void OnEnable()
+        {
+            _mouseGuard = StartCoroutine(GuardMouseInput());
+            if (_displayUI) _setup?.Resume();
+        }
+
+        private void OnDisable()
+        {
+            _setup?.Suspend();
+            if (_mouseGuard != null) StopCoroutine(_mouseGuard);
+            _mouseGuard = null;
+            _mouseCaptured = false;
+            RestoreMouseInput();
+        }
+
+        private void RestoreMouseInput()
+        {
+            if (_blockedWindow != null) _blockedWindow.enabled = true;
+            if (_blockedCamera != null) _blockedCamera.enabled = true;
+            _blockedWindow = null;
+            _blockedCamera = null;
+        }
+
+        // Run after Update (including VMC's command queue), before its mouse handlers in LateUpdate.
+        private System.Collections.IEnumerator GuardMouseInput()
+        {
+            var endOfFrame = new WaitForEndOfFrame();
+            while (true)
             {
-                GUILayout.BeginArea(new Rect(0, 0, Screen.width, Screen.height));
-                using (new GUILayout.VerticalScope())
+                yield return null;
+                bool left = Input.GetMouseButton(0);
+                bool held = left || Input.GetMouseButton(1) || Input.GetMouseButton(2);
+                if (!held) _mouseCaptured = false;
+                if (!_mouseCaptured && (!_displayUI || (!held && Input.GetAxis("Mouse ScrollWheel") == 0f)
+                    || !PointerOverInterface())) continue;
+
+                _mouseCaptured = held;
+                var camera = CameraMouseControl.Current;
+                if (camera != null && camera.isActiveAndEnabled)
                 {
-                    using (new GUILayout.HorizontalScope())
+                    _blockedCamera = camera;
+                    camera.enabled = false;
+                }
+                if (left)
+                {
+                    if (_vmcWindow == null) _vmcWindow = FindObjectOfType<ControlWPFWindow>();
+                    if (_vmcWindow != null && _vmcWindow.isActiveAndEnabled)
                     {
-                        GUILayout.FlexibleSpace();
-
-                        if (_portUIEnable)
-                        {
-                            using (new GUILayout.VerticalScope(GUI.skin.box, GUILayout.Width(240), GUILayout.Height(160)))
-                            {
-                                using (new GUILayout.VerticalScope())
-                                {
-                                    GUILayout.Label("Floor Offset Sender");
-                                    using (new GUILayout.HorizontalScope())
-                                    {
-                                        GUILayout.Label("Address");
-                                        GUILayout.Label("Port");
-                                        GUILayout.Label(" ");
-                                    }
-                                    using (new GUILayout.HorizontalScope())
-                                    {
-                                        _address = GUILayout.TextField(_address);
-                                        _port = int.Parse(GUILayout.TextField(_port.ToString()));
-                                        if (GUILayout.Button("Apply"))
-                                        {
-                                            if (_address != _config.FloorOffsetSenderAddress || _port != _config.FloorOffsetPort)
-                                            {
-                                                _floorOffset.RemoveTask(_config.FloorOffsetPort);
-
-                                                _config.FloorOffsetSenderAddress = _address;
-                                                _config.FloorOffsetPort = _port;
-
-                                                _floorOffset.AddSendTask();
-
-                                            }
-                                        }
-                                    }
-                                }
-                                GUILayout.Space(10);
-
-                                GUILayout.Label("Light Receiver Port");
-                                using (new GUILayout.HorizontalScope())
-                                {
-                                    _lightPort = int.Parse(GUILayout.TextField(_lightPort.ToString()));
-                                    if (GUILayout.Button("Apply"))
-                                    {
-                                        if (_lightPort != _config.LightReceivePort)
-                                        {
-                                            _lightManager.OscServerFinalized();
-
-                                            _config.LightReceivePort = _lightPort;
-
-                                            _lightManager.Initialize();
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (_lightUIEnable)
-                        {
-                            using (new GUILayout.VerticalScope(GUI.skin.box, GUILayout.Width(240), GUILayout.Height(200)))
-                            {
-                                _config.EnableSaberLight = GUILayout.Toggle(_config.EnableSaberLight, "Use SaberLight");
-
-                                GUILayout.Space(10);
-
-                                GUILayout.Label($"SaberLight Range : {_config.SaberLightRange.ToString("0.##")}");
-
-                                float lightRange = _config.SaberLightRange;
-
-                                using (new GUILayout.HorizontalScope())
-                                {
-                                    if (GUILayout.Button("<<"))
-                                        lightRange = lightRange - 0.1f;
-                                    if (GUILayout.Button("<"))
-                                        lightRange = lightRange - 0.01f;
-
-                                    if (GUILayout.Button(">"))
-                                        lightRange = lightRange + 0.01f;
-                                    if (GUILayout.Button(">>"))
-                                        lightRange = lightRange + 0.1f;
-                                }
-                                lightRange = GUILayout.HorizontalSlider(lightRange, 0.01f, 20f);
-
-                                lightRange = Mathf.Clamp(lightRange, 0.01f, 20f);
-                                if (lightRange != _config.SaberLightRange)
-                                {
-                                    _config.SaberLightRange = lightRange;
-                                    _lightManager.SetLightData();
-                                }
-
-                                GUILayout.Space(10);
-
-                                GUILayout.Label($"SaberLight Intensity : {_config.SaberLightIntensity.ToString("0.##")}");
-
-                                float lightIntensity = _config.SaberLightIntensity;
-
-                                using (new GUILayout.HorizontalScope())
-                                {
-                                    if (GUILayout.Button("<<"))
-                                        lightIntensity = lightIntensity - 0.1f;
-                                    if (GUILayout.Button("<"))
-                                        lightIntensity = lightIntensity - 0.01f;
-
-                                    if (GUILayout.Button(">"))
-                                        lightIntensity = lightIntensity + 0.01f;
-                                    if (GUILayout.Button(">>"))
-                                        lightIntensity = lightIntensity + 0.1f;
-                                }
-                                lightIntensity = GUILayout.HorizontalSlider(lightIntensity, 0.01f, 20f);
-
-                                lightIntensity = Mathf.Clamp(lightIntensity, 0.01f, 20f);
-                                if (lightIntensity != _config.SaberLightIntensity)
-                                {
-                                    _config.SaberLightIntensity = lightIntensity;
-                                    _lightManager.SetLightData();
-                                }
-                            }
-
-                        }
-
-                        if (_replaceAvatarUIEnable)
-                        {
-                            using (new GUILayout.VerticalScope(GUI.skin.box, GUILayout.Width(240), GUILayout.Height(600)))
-                            {
-                                _config.avatarSelfScaling = GUILayout.Toggle(_config.avatarSelfScaling, "Avatar Self Scaling");
-
-                                if (GUILayout.Button("\nAvatar Change\n"))
-                                {
-                                    LoadAvatar();
-                                }
-
-                                /*
-                                using(new GUILayout.HorizontalScope())
-                                {
-                                    GUILayout.FlexibleSpace();
-                                    _debugLoad = GUILayout.Toggle(_debugLoad, "Debug Mode");
-                                }
-                                */
-
-                                GUILayout.Space(10);
-
-                                var floor = GUILayout.Toggle(_floorDispay, "Display Dummy Floor");
-                                if (floor != _floorDispay)
-                                {
-                                    _floorDispay = floor;
-                                    _floorObject.SetActive(_floorDispay);
-                                }
-
-                                GUILayout.Label($"Height Adjust Offset : {_vrmArmature.transform.localPosition.y.ToString("0.###")}");
-
-                                float offset = _vrmArmature.transform.localPosition.y;
-
-                                using (new GUILayout.HorizontalScope())
-                                {
-                                    if (GUILayout.Button("<<"))
-                                        offset = offset - 0.01f;
-                                    if (GUILayout.Button("<"))
-                                        offset = offset - 0.001f;
-
-                                    if (GUILayout.Button(">"))
-                                        offset = offset + 0.001f;
-                                    if (GUILayout.Button(">>"))
-                                        offset = offset + 0.01f;
-                                }
-                                offset = GUILayout.HorizontalSlider(offset, -0.5f, 0.5f);
-
-                                offset = Mathf.Clamp(offset, -0.5f, 0.5f);
-                                if (offset != _vrmArmature.transform.localPosition.y)
-                                {
-                                    CancelAdjustment();
-                                    SetArmatureY(offset);
-                                    if (_avatarModel != null)
-                                        SaveFloor();
-                                }
-                                if (_avatarModel != null)
-                                {
-                                    GUILayout.Space(5);
-                                    using (new GUILayout.VerticalScope(GUI.skin.box))
-                                    {
-                                        var meshes = _avatarModel.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-
-                                        using (new GUILayout.HorizontalScope())
-                                        {
-                                            GUILayout.Label("Select footwear");
-                                            if (GUILayout.Button("Adjust"))
-                                                StartAdjustment(_selectedSkinnedMeshToggle);
-                                        }
-                                        _skinnedMeshScrollPosition = GUILayout.BeginScrollView(_skinnedMeshScrollPosition, GUILayout.Height(140));
-                                        var toggleCount = 0;
-                                        foreach (var mesh in meshes)
-                                        {
-                                            if (GUILayout.Toggle(_selectedSkinnedMeshToggle == toggleCount, mesh.name))
-                                                _selectedSkinnedMeshToggle = toggleCount;
-                                            toggleCount++;
-                                        }
-                                        GUILayout.EndScrollView();
-                                    }
-                                }
-
-                                GUILayout.Space(10);
-
-                                using (new GUILayout.VerticalScope(GUI.skin.box))
-                                {
-                                    GUILayout.Label("BlendShape Sync Mesh");
-
-                                    _currentAvatarMeshSetting.ignoreSyncInitialValue = GUILayout.Toggle(_currentAvatarMeshSetting.ignoreSyncInitialValue, "Ignore Sync if initial Value");
-
-                                    GUILayout.Space(10);
-
-                                    _scrollPosition = GUILayout.BeginScrollView(_scrollPosition, GUILayout.Height(_avatarModel != null ? 140 : 280));
-                                    foreach (var meshSetting in _currentAvatarMeshSetting.meshSettings)
-                                    {
-                                        bool isSync = GUILayout.Toggle(meshSetting.isSync, meshSetting.meshName);
-                                        if (isSync != meshSetting.isSync)
-                                        {
-                                            meshSetting.isSync = isSync;
-                                            SaveConfig();
-                                        }
-                                    }
-                                    GUILayout.EndScrollView();
-                                }
-
-                                GUILayout.Space(10);
-                                _config.DisplayUIatStartup = GUILayout.Toggle(_config.DisplayUIatStartup, "Display UI at Startup");
-                            }
-
-                        }
-                    }
-                    GUILayout.FlexibleSpace();
-                    using (new GUILayout.HorizontalScope(GUILayout.Height(40)))
-                    {
-                        GUI.color = Color.black;
-                        GUI.Label(new Rect(10, Screen.height - 20, 120, 20), _fpsText);
-                        GUI.color = Color.white;
-
-                        GUILayout.FlexibleSpace();
-                        /*
-                        if (_disableVMCMouseMove)
-                            GUI.color = _buttonToggleColor;
-                        if (GUILayout.Button("Mouse Move", GUILayout.Width(120), GUILayout.Height(30)))
-                            _disableVMCMouseMove = !_disableVMCMouseMove;
-                        GUI.color = Color.white;
-                        GUILayout.Space(30);
-                        */
-                        if (_portUIEnable)
-                            GUI.color = _buttonToggleColor;
-                        if (GUILayout.Button("VMCProtocol", GUILayout.Width(120), GUILayout.Height(30)))
-                            _portUIEnable = !_portUIEnable;
-                        GUI.color = Color.white;
-
-                        if (_lightUIEnable)
-                            GUI.color = _buttonToggleColor;
-                        if (GUILayout.Button("Light", GUILayout.Width(120), GUILayout.Height(30)))
-                            _lightUIEnable = !_lightUIEnable;
-                        GUI.color = Color.white;
-
-                        if (_replaceAvatarUIEnable)
-                            GUI.color = _buttonToggleColor;
-                        if (GUILayout.Button("ReplaceAvatar", GUILayout.Width(120), GUILayout.Height(30)))
-                            _replaceAvatarUIEnable = !_replaceAvatarUIEnable;
-                        GUI.color = Color.white;
-
-                        //GUILayout.FlexibleSpace();
-                        GUILayout.Space(60);
-                        if (GUILayout.Button("x", GUILayout.Width(30), GUILayout.Height(30)))
-                            _displayUI = false;
+                        _blockedWindow = _vmcWindow;
+                        _blockedWindow.enabled = false;
                     }
                 }
+                yield return endOfFrame;
+                RestoreMouseInput();
+            }
+        }
+
+        private bool PointerOverInterface()
+        {
+            var mouse = Input.mousePosition;
+            var point = new Vector2(mouse.x, Screen.height - mouse.y);
+            if (_setup != null) return BlendShapeSetup.Bounds.Contains(point) || BlendShapeSetup.FaceBounds.Contains(point);
+            if (_toolbarRect.Contains(point) || (Screen.width > 600 && StatusRect.Contains(point))) return true;
+            if (!_panelViewport.Contains(point)) return false;
+            if (_scrollbarRect.Contains(point)) return true;
+            for (int i = 0; i < _panelCount; i++)
+                if (_panelRects[i].Contains(point)) return true;
+            return false;
+        }
+
+        private static Rect StatusRect => new Rect(8, Screen.height - 48, 158, 36);
+
+        private void RecordPanel()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            var rect = GUILayoutUtility.GetLastRect();
+            rect.position = GUIUtility.GUIToScreenPoint(rect.position) - _guiOrigin;
+            _panelRects[_panelCount++] = rect;
+        }
+
+
+        private void OnGUI()
+        {
+            if (!_displayUI) return;
+            var previous = GUI.skin;
+            bool enabled = GUI.enabled;
+            try
+            {
+                if (!_panelSkin) CreatePanelSkin();
+                GUI.skin = _panelSkin;
+                DrawInterface();
+            }
+            finally
+            {
+                GUI.enabled = enabled;
+                GUI.skin = previous;
+            }
+        }
+
+        private void DrawInterface()
+        {
+            if (_setup != null)
+            {
+                _setup.Draw(_generatingVrm);
+                if (_setup.CloseRequested || _avatarModel == null)
+                {
+                    _setup.Suspend();
+                    _setup = null;
+                }
+                else if (_setup.SaveRequested)
+                {
+                    _setup.SaveRequested = false;
+                    ImportTrackingVrm(_loadedAvatarPath, _setup.Snapshot());
+                }
+                return;
+            }
+
+            if (Event.current.type == EventType.Repaint)
+            {
+                _guiOrigin = GUIUtility.GUIToScreenPoint(Vector2.zero);
+                _panelCount = 0;
+                _scrollbarRect = default(Rect);
+            }
+            int count = (_portUIEnable ? 1 : 0) + (_lightUIEnable ? 1 : 0) + (_replaceAvatarUIEnable ? 1 : 0);
+            if (count > 0)
+            {
+                float width = Mathf.Min(Screen.width - 16, count * 304 + 20);
+                bool stack = width < count * 286 + 20;
+                _panelViewport = new Rect(Screen.width - width - 8, 8, width, Screen.height - 76);
+                GUILayout.BeginArea(_panelViewport);
+                _panelScroll = GUILayout.BeginScrollView(_panelScroll);
+                using (new GUILayout.HorizontalScope())
+                {
+                    GUILayout.FlexibleSpace();
+                    if (stack) GUILayout.BeginVertical();
+                    float size = Mathf.Min(294, width - 30);
+                    if (_portUIEnable)
+                    {
+                        using (new GUILayout.VerticalScope(GUI.skin.box, GUILayout.Width(size))) DrawNetwork();
+                        RecordPanel();
+                    }
+                    if (_lightUIEnable)
+                    {
+                        using (new GUILayout.VerticalScope(GUI.skin.box, GUILayout.Width(size))) DrawLights();
+                        RecordPanel();
+                    }
+                    if (_replaceAvatarUIEnable)
+                    {
+                        using (new GUILayout.VerticalScope(GUI.skin.box, GUILayout.Width(size))) DrawAvatar();
+                        RecordPanel();
+                    }
+                    if (stack) GUILayout.EndVertical();
+                }
+                if (Event.current.type == EventType.Repaint && GUILayoutUtility.GetLastRect().height > _panelViewport.height)
+                {
+                    float track = GUI.skin.verticalScrollbar.fixedWidth + GUI.skin.verticalScrollbar.margin.left;
+                    _scrollbarRect = new Rect(_panelViewport.xMax - track, _panelViewport.y, track, _panelViewport.height);
+                }
+                GUILayout.EndScrollView();
                 GUILayout.EndArea();
             }
+
+            float bar = Mathf.Min(Screen.width - 16, 410);
+            if (Screen.width > 600)
+                GUI.Box(StatusRect, _fpsText);
+            _toolbarRect = new Rect(Screen.width - bar - 8, Screen.height - 58, bar, 50);
+            GUILayout.BeginArea(_toolbarRect, GUI.skin.box);
+            using (new GUILayout.HorizontalScope())
+            {
+                PanelButton("Protocol", ref _portUIEnable);
+                PanelButton("Light", ref _lightUIEnable);
+                PanelButton("Avatar", ref _replaceAvatarUIEnable);
+                if (GUILayout.Button("×", GUILayout.Width(28), GUILayout.Height(28))) _displayUI = false;
+            }
+            GUILayout.EndArea();
+        }
+
+        private void PanelButton(string title, ref bool visible)
+        {
+            if (GUILayout.Button(title, visible ? _primary : GUI.skin.button, GUILayout.ExpandWidth(true), GUILayout.Height(28)))
+                visible = !visible;
+        }
+
+        private static bool ApplyPort(string text, out int port)
+        {
+            bool valid = int.TryParse(text, out port) && port > 0 && port <= 65535;
+            bool enabled = GUI.enabled;
+            GUI.enabled = enabled && valid;
+            bool apply = GUILayout.Button("Apply", GUILayout.Width(58));
+            GUI.enabled = enabled;
+            return apply;
+        }
+
+        private void DrawNetwork()
+        {
+            GUILayout.Label("VMC Protocol", _heading);
+            GUILayout.Space(8);
+            GUILayout.Label("Floor offset sender");
+            using (new GUILayout.HorizontalScope())
+            {
+                GUILayout.Label("Address");
+                GUILayout.Label("Port", GUILayout.Width(126));
+            }
+            using (new GUILayout.HorizontalScope())
+            {
+                _address = GUILayout.TextField(_address, GUILayout.MinWidth(50), GUILayout.ExpandWidth(true));
+                _port = GUILayout.TextField(_port, GUILayout.Width(62));
+                if (ApplyPort(_port, out int port) &&
+                    (_address != _config.FloorOffsetSenderAddress || port != _config.FloorOffsetPort))
+                {
+                    _floorOffset.RemoveTask(_config.FloorOffsetPort);
+                    _config.FloorOffsetSenderAddress = _address;
+                    _config.FloorOffsetPort = port;
+                    _floorOffset.AddSendTask();
+                }
+            }
+            GUILayout.Space(12);
+            GUILayout.Label("Light receiver port");
+            using (new GUILayout.HorizontalScope())
+            {
+                _lightPort = GUILayout.TextField(_lightPort);
+                if (ApplyPort(_lightPort, out int port) && port != _config.LightReceivePort)
+                {
+                    _lightManager.OscServerFinalized();
+                    _config.LightReceivePort = port;
+                    _lightManager.Initialize();
+                }
+            }
+        }
+
+        private float Adjustment(string label, float value, float min, float max, float step)
+        {
+            GUILayout.Space(8);
+            using (new GUILayout.HorizontalScope())
+            {
+                GUILayout.Label(label);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(value.ToString(step < 0.01f ? "0.000" : "0.00"), _value, GUILayout.Width(68));
+            }
+            value = GUILayout.HorizontalSlider(value, min, max);
+            using (new GUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(step < 0.01f ? "-0.01" : "-0.1")) value -= step * 10;
+                if (GUILayout.Button(step < 0.01f ? "-0.001" : "-0.01")) value -= step;
+                if (GUILayout.Button(step < 0.01f ? "+0.001" : "+0.01")) value += step;
+                if (GUILayout.Button(step < 0.01f ? "+0.01" : "+0.1")) value += step * 10;
+            }
+            return Mathf.Clamp(value, min, max);
+        }
+
+        private void DrawLights()
+        {
+            GUILayout.Label("SaberLight", _heading);
+            _config.EnableSaberLight = GUILayout.Toggle(_config.EnableSaberLight, "Enable SaberLight");
+            float range = Adjustment("Range", _config.SaberLightRange, 0.01f, 20f, 0.01f);
+            float intensity = Adjustment("Intensity", _config.SaberLightIntensity, 0.01f, 20f, 0.01f);
+            if (range != _config.SaberLightRange || intensity != _config.SaberLightIntensity)
+            {
+                _config.SaberLightRange = range;
+                _config.SaberLightIntensity = intensity;
+                _lightManager.SetLightData();
+            }
+        }
+
+        private string[] _footwearNames = Array.Empty<string>();
+        private float _nextFpsRefresh;
+
+        private void DrawMeshRows(ref Vector2 scroll, float height, List<MeshSetting> settings = null)
+        {
+            const float rowHeight = 22f;
+            int count = settings == null ? _footwearNames.Length : settings.Count;
+            var viewport = GUILayoutUtility.GetRect(1f, height, GUILayout.ExpandWidth(true));
+            float width = Mathf.Max(1f, viewport.width - 20f);
+            var content = new Rect(0, 0, width, count * rowHeight);
+            scroll = GUI.BeginScrollView(viewport, scroll, content);
+            int first = Mathf.Max(0, Mathf.FloorToInt(scroll.y / rowHeight));
+            int end = Mathf.Min(count, Mathf.CeilToInt((scroll.y + height) / rowHeight));
+            for (int i = first; i < end; i++)
+            {
+                var row = new Rect(0, i * rowHeight, width, rowHeight);
+                if (settings == null)
+                {
+                    if (GUI.Toggle(row, _selectedSkinnedMeshToggle == i, _footwearNames[i]))
+                        _selectedSkinnedMeshToggle = i;
+                }
+                else
+                {
+                    var mesh = settings[i];
+                    bool sync = GUI.Toggle(row, mesh.isSync, mesh.meshName);
+                    if (sync != mesh.isSync)
+                    {
+                        mesh.isSync = sync;
+                        SaveConfig();
+                    }
+                }
+            }
+            GUI.EndScrollView();
+        }
+
+        private void DrawAvatar()
+        {
+            GUILayout.Label("Replace Avatar", _heading);
+            if (!string.IsNullOrEmpty(_avatarFileName)) GUILayout.Label(_avatarFileName);
+            if (GUILayout.Button(_generatingVrm ? "Loading VRM..." : "Change avatar", _primary, GUILayout.Height(34)))
+                ChangeAvatar();
+
+            bool vrmReady = _vrmModel != null && _vrmArmature != null && _currentAvatarMeshSetting != null;
+            if (vrmReady)
+                _config.avatarSelfScaling = GUILayout.Toggle(_config.avatarSelfScaling, "Avatar self scaling");
+            var floor = GUILayout.Toggle(_floorDispay, "Display Dummy Floor");
+            if (floor != _floorDispay)
+            {
+                _floorDispay = floor;
+                _floorObject.SetActive(_floorDispay);
+            }
+
+            if (vrmReady)
+            {
+                float offset = Adjustment("Height offset", _vrmArmature.transform.localPosition.y, -0.5f, 0.5f, 0.001f);
+                if (offset != _vrmArmature.transform.localPosition.y)
+                {
+                    CancelAdjustment();
+                    SetArmatureY(offset);
+                    if (_avatarModel != null)
+                        SaveFloor();
+                }
+                if (_avatarModel != null)
+                {
+                    GUILayout.Space(5);
+                    using (new GUILayout.VerticalScope(GUI.skin.box))
+                    {
+                        using (new GUILayout.HorizontalScope())
+                        {
+                            GUILayout.Label("Footwear", _heading);
+                            if (GUILayout.Button("Adjust"))
+                                StartAdjustment(_selectedSkinnedMeshToggle);
+                        }
+                        DrawMeshRows(ref _skinnedMeshScrollPosition, 140f);
+                    }
+                }
+
+                GUILayout.Space(10);
+
+                using (new GUILayout.VerticalScope(GUI.skin.box))
+                {
+                    GUILayout.Label("BlendShape sync", _heading);
+                    if (_canEditExpressions && _avatarModel != null && !_generatingVrm &&
+                        GUILayout.Button("BlendShapeProxy Setup", GUILayout.Height(28)))
+                    {
+                        var file = new FileInfo(_loadedAvatarPath);
+                        var saved = _config.generatedVrms?.Find(e => e != null && e.Matches(file));
+                        _setup = new BlendShapeSetup(_avatarModel, _avatarFileName, saved?.expressions);
+                        _setup.Resume();
+                    }
+
+                    _currentAvatarMeshSetting.ignoreSyncInitialValue = GUILayout.Toggle(_currentAvatarMeshSetting.ignoreSyncInitialValue, "Ignore sync at initial value");
+
+                    GUILayout.Space(10);
+
+                    DrawMeshRows(ref _scrollPosition, _avatarModel != null ? 140f : 280f, _currentAvatarMeshSetting.meshSettings);
+                }
+            }
+
+            GUILayout.Space(10);
+            _config.DisplayUIatStartup = GUILayout.Toggle(_config.DisplayUIatStartup, "Display UI at Startup");
         }
     }
 }

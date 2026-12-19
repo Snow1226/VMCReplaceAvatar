@@ -20,6 +20,36 @@ namespace VMCReplaceAvatar
         [JsonProperty] public List<AvatarFloorOffset> avatarFloorOffsets = new List<AvatarFloorOffset>();
 
         [JsonProperty] public string LastSelectedAvatarPath = "";
+        [JsonProperty] public List<GeneratedVrmEntry> generatedVrms = new List<GeneratedVrmEntry>();
+    }
+
+    public class GeneratedVrmEntry
+    {
+        internal const int CurrentFormat = 1;
+        public int formatVersion;
+        public string avatarPath;
+        public long avatarSize;
+        public long avatarLastWriteUtcTicks;
+        public string vrmFileName;
+        // null uses automatic matching. An empty list deliberately clears all clips.
+        public List<AvatarExpressionBinding> expressions;
+
+        internal bool Matches(System.IO.FileInfo avatar)
+        {
+            return formatVersion == CurrentFormat &&
+                string.Equals(avatarPath, avatar.FullName, System.StringComparison.OrdinalIgnoreCase) &&
+                avatarSize == avatar.Length && avatarLastWriteUtcTicks == avatar.LastWriteTimeUtc.Ticks;
+        }
+    }
+
+    public class AvatarExpressionBinding
+    {
+        public string expression;
+        public string mesh;
+        public string shape;
+        public float weight = 1f;
+
+        public AvatarExpressionBinding Copy() => (AvatarExpressionBinding)MemberwiseClone();
     }
 
     public class VRMAvatarMeshSetting

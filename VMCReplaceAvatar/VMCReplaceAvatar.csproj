@@ -89,12 +89,26 @@
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\VRM.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="UnityMemoryMappedFile">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityMemoryMappedFile.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UniGLTF">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UniGLTF.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UniHumanoid">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UniHumanoid.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="VRM10">
-      <HintPath>..\..\..\..\Programs\VirtualMotionCapture0.61b2\VirtualMotionCapture_Data\Managed\VRM10.dll</HintPath>
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\VRM10.dll</HintPath>
+      <Private>False</Private>
     </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="BlendShapeData.cs" />
+    <Compile Include="BlendShapeSetup.cs" />
     <Compile Include="BlendShapeSync.cs" />
     <Compile Include="BoneConstraint.cs" />
     <Compile Include="InitialShapes.cs" />
@@ -111,6 +125,8 @@
     <Compile Include="Osc\OscServer.cs" />
     <Compile Include="PositionConstraintScaleSync.cs" />
     <Compile Include="ReplaceAvatar.cs" />
+    <Compile Include="TrackingVrm.cs" />
+    <Compile Include="TrackingVrm.Face.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="ScaleSync.cs" />
     <Compile Include="SelfScaling.cs" />
