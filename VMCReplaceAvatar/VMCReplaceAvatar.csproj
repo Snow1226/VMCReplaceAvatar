@@ -35,6 +35,10 @@
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\Assembly-CSharp.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="red.sim.LightVolumesUdon">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\red.sim.LightVolumesUdon.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="Newtonsoft.Json">
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\Newtonsoft.Json.dll</HintPath>
       <Private>False</Private>
@@ -83,10 +87,6 @@
     </Reference>
     <Reference Include="VMCMod">
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\VMCMod.dll</HintPath>
-      <Private>False</Private>
-    </Reference>
-    <Reference Include="VRM">
-      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\VRM.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="UnityMemoryMappedFile">

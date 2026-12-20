@@ -15,7 +15,7 @@ namespace VMCReplaceAvatar
 {
     [VMCPlugin(
     Name: "VMC Replace Avatar",
-    Version: "0.5.0",
+    Version: "0.6.0",
     Author: "snow",
     Description: "VRMを別のアバターモデルで置き換えるMod",
     AuthorURL: "https://twitter.com/snow_mil",
@@ -136,6 +136,7 @@ namespace VMCReplaceAvatar
 
         private void OnDestroy()
         {
+            if (_lightManager) Destroy(_lightManager.gameObject);
             if (_panelSkin) Destroy(_panelSkin);
             foreach (var texture in _uiTextures) Destroy(texture);
             _setup?.Suspend();
@@ -1354,9 +1355,26 @@ namespace VMCReplaceAvatar
 
         private void DrawLights()
         {
+            GUILayout.Label("Lighting", _heading);
+            bool useVRCLV = GUILayout.Toggle(_config.UseVRCLV, "Use VRCLV");
+            if (useVRCLV != _config.UseVRCLV)
+            {
+                _config.UseVRCLV = useVRCLV;
+                SaveConfig();
+            }
+            if (useVRCLV)
+            {
+                GUILayout.Label("Directional Light", _heading);
+                _config.VRCLVDirectionalMultiplier = Adjustment("Intensity multiplier",
+                    _config.VRCLVDirectionalMultiplier, 0f, 20f, 0.01f);
+            }
             GUILayout.Label("SaberLight", _heading);
             _config.EnableSaberLight = GUILayout.Toggle(_config.EnableSaberLight, "Enable SaberLight");
-            float range = Adjustment("Range", _config.SaberLightRange, 0.01f, 20f, 0.01f);
+            float range = _config.SaberLightRange;
+            if (useVRCLV)
+                _config.SaberSourceSize = Adjustment("Source size", _config.SaberSourceSize, 0.001f, 2f, 0.001f);
+            else
+                range = Adjustment("Range", range, 0.01f, 20f, 0.01f);
             float intensity = Adjustment("Intensity", _config.SaberLightIntensity, 0.01f, 20f, 0.01f);
             if (range != _config.SaberLightRange || intensity != _config.SaberLightIntensity)
             {

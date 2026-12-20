@@ -72,6 +72,14 @@ VirtualMotionCapture起動時にこのUIを表示するかどうかを選択し�
 非表示にした後は”TABキー”か”詳細設定のロード済みModリスト”から再度表示させることができます。  
 
 ## Light  
+### Use VRCLV
+オンにすると、左右のセイバーライトと Directional Light に VRCLightVolumes を使用します。初期値はオフです。
+対応シェーダーと配布物の VirtualMotionCapture_Data/Managed/red.sim.LightVolumes*.dll が必要です。
+セイバーは Range の代わりに Source size で光源サイズを調整します。
+Directional Light は /VMC/Ext/DirectionalLight の受信時に VRCLV に切り替わり、OSC の回転と色を使って遠方の点光源で平行光を近似します。
+初回受信前と、最後の受信から10秒経過した後は VMC 標準の Directional Light に戻ります。
+Intensity multiplier で VRCLV 使用時の強さを VMC 標準の 0～20 倍に調整できます。初期値は 2.5 倍です。
+
 ### Use SaberLight
 BeatSaberからVMCLightModで送信されたセイバーライトを使用するかのチェックです。
 
