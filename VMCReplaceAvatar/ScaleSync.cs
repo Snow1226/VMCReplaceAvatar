@@ -11,7 +11,7 @@ namespace VMCReplaceAvatar
         {
             if (TargetTransform != null && config != null)
             {
-                if (config.avatarSelfScaling)
+                if (config.SelfScalingEnabled)
                     transform.localScale = new Vector3(1 / TargetTransform.localScale.x, 1 / TargetTransform.localScale.y, 1 / TargetTransform.localScale.z);
                 else
                     transform.localScale = Vector3.one;

@@ -15,7 +15,7 @@ namespace VMCReplaceAvatar
 {
     [VMCPlugin(
     Name: "VMC Replace Avatar",
-    Version: "0.6.0",
+    Version: "0.6.1",
     Author: "snow",
     Description: "VRMを別のアバターモデルで置き換えるMod",
     AuthorURL: "https://twitter.com/snow_mil",
@@ -225,7 +225,7 @@ namespace VMCReplaceAvatar
             //中間ArmatureのPoseをVRMモデルのPoseに合わせる
             if (_vrmPose != null)
             {
-                if (!_debugPose)
+                if (!_debugPose && !_restPose)
                 {
                     //Root Constraint
                     _vrmPose.transform.localPosition = currentModel.transform.localPosition;
@@ -247,20 +247,10 @@ namespace VMCReplaceAvatar
                             var vrmBone = vrmAnimator.GetBoneTransform((HumanBodyBones)bone);
                             var initialPoseBone = initialPoseAnimator.GetBoneTransform((HumanBodyBones)bone);
 
-                            if (!_restPose)
+                            if (vrmBone != null && initialPoseBone != null)
                             {
-
-                                if (vrmBone != null && initialPoseBone != null)
-                                {
-                                    initialPoseBone.localPosition = vrmBone.localPosition;
-                                    initialPoseBone.localRotation = vrmBone.localRotation;
-                                }
-                            }
-                            else
-                            {
-                                var initialTransform = initialPoseBone.gameObject.GetComponent<InitialTransform>();
-                                initialPoseBone.localPosition = initialTransform.initialPosition;
-                                initialPoseBone.localRotation = initialTransform.initialRotation;
+                                initialPoseBone.localPosition = vrmBone.localPosition;
+                                initialPoseBone.localRotation = vrmBone.localRotation;
                             }
                         }
                     }
@@ -798,7 +788,6 @@ namespace VMCReplaceAvatar
                     SetBlendshapeSync();
 
                     _avatarArmature = armature.transform;
-                    InitializeFloor();
                     //VRM Mesh非表示
                     Renderer[] vrmRenderers = _vrmModel.GetComponentsInChildren<Renderer>(true);
                     foreach (var renderer in vrmRenderers)
@@ -807,8 +796,6 @@ namespace VMCReplaceAvatar
                     }
                     Animator avatarAnimator = _avatarModel.GetComponent<Animator>();
                     Animator poseAnimator = _vrmPose.GetComponent<Animator>();
-
-                    _restPose = true;
 
                     if (avatarAnimator != null && poseAnimator != null)
                     {
@@ -883,7 +870,7 @@ namespace VMCReplaceAvatar
                             }
                         }
                     }
-                    _restPose = false;
+                    InitializeFloor();
                 }
             }
 
@@ -915,7 +902,16 @@ namespace VMCReplaceAvatar
         private void CancelAdjustment()
         {
             if (_floorAdjustment != null)
+            {
                 StopCoroutine(_floorAdjustment);
+                EndAdjustment();
+            }
+        }
+
+        private void EndAdjustment()
+        {
+            _restPose = false;
+            _config.MeasuringFloor = false;
             _floorAdjustment = null;
         }
 
@@ -950,27 +946,35 @@ namespace VMCReplaceAvatar
 
         private System.Collections.IEnumerator AdjustFloor(int selection)
         {
-            // Allow position sync, animation constraints and skinning to settle.
-            for (int frame = 0; frame < 3; frame++)
-                yield return null;
-            yield return new WaitForEndOfFrame();
-            if (_avatarModel == null || _avatarArmature == null || _vrmArmature == null)
-                yield break;
+            _restPose = true;
+            _config.MeasuringFloor = true;
+            try
+            {
+                // Allow position sync, animation constraints and skinning to settle.
+                for (int frame = 0; frame < 3; frame++)
+                    yield return null;
+                yield return new WaitForEndOfFrame();
+                if (_avatarModel == null || _avatarArmature == null || _vrmArmature == null)
+                    yield break;
 
-            var meshes = _avatarModel.GetComponentsInChildren<SkinnedMeshRenderer>(true);
-            if (!GetFloorHeight(meshes, selection, out float height, out int index))
-                yield break;
+                var meshes = _avatarModel.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+                if (!GetFloorHeight(meshes, selection, out float height, out int index))
+                    yield break;
 
-            // PositionConstraintScaleSync copies the local Armature position.
-            float scale = _avatarArmature.parent.TransformVector(Vector3.up).y;
-            if (Mathf.Abs(scale) < 0.00001f)
-                yield break;
+                // PositionConstraintScaleSync copies the local Armature position.
+                float scale = _avatarArmature.parent.TransformVector(Vector3.up).y;
+                if (Mathf.Abs(scale) < 0.00001f)
+                    yield break;
 
-            float target = _avatarArmature.localPosition.y - height / scale;
-            SetArmatureY(Mathf.Clamp(target, -0.5f, 0.5f));
-            SaveFloor(meshes[index], index);
-            ModLogger.Log($"Adjust {_avatarFileName} / {meshes[index].name} Y={height:F6} Armature={_floorSetting.offset:F6}");
-            _floorAdjustment = null;
+                float target = _avatarArmature.localPosition.y - height / scale;
+                SetArmatureY(Mathf.Clamp(target, -0.5f, 0.5f));
+                SaveFloor(meshes[index], index);
+                ModLogger.Log($"Adjust {_avatarFileName} / {meshes[index].name} Y={height:F6} Armature={_floorSetting.offset:F6}");
+            }
+            finally
+            {
+                EndAdjustment();
+            }
         }
 
         private bool GetFloorHeight(SkinnedMeshRenderer[] meshes, int selection, out float height, out int index)
@@ -1111,6 +1115,7 @@ namespace VMCReplaceAvatar
 
         private void OnDisable()
         {
+            CancelAdjustment();
             _setup?.Suspend();
             if (_mouseGuard != null) StopCoroutine(_mouseGuard);
             _mouseGuard = null;

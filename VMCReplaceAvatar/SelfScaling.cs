@@ -10,16 +10,16 @@ namespace VMCReplaceAvatar
         private void Start()
         {
             if (config != null)
-                AvatarSelfScaling = config.avatarSelfScaling;
+                AvatarSelfScaling = config.SelfScalingEnabled;
         }
 
         private void Update()
         {
             if (config != null)
             {
-                if (config.avatarSelfScaling != AvatarSelfScaling)
+                if (config.SelfScalingEnabled != AvatarSelfScaling)
                 {
-                    AvatarSelfScaling = config.avatarSelfScaling;
+                    AvatarSelfScaling = config.SelfScalingEnabled;
                 }
             }
         }

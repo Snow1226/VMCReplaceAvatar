@@ -13,7 +13,7 @@ namespace VMCReplaceAvatar
 
         private void Update()
         {
-            if(config != null && config.avatarSelfScaling)
+            if(config != null && config.SelfScalingEnabled)
                 IsSync = true;
             else
                 IsSync = false;

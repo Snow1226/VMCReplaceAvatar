@@ -8,6 +8,8 @@ namespace VMCReplaceAvatar
     {
         [JsonProperty] public bool DisplayUIatStartup = true;
         [JsonProperty] public bool avatarSelfScaling = false;
+        internal bool MeasuringFloor;
+        internal bool SelfScalingEnabled => avatarSelfScaling && !MeasuringFloor;
         [JsonProperty] public string FloorOffsetSenderAddress = "127.0.0.1";
         [JsonProperty] public int FloorOffsetPort = 39740;
         [JsonProperty] public int LightReceivePort = 39840;
