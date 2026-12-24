@@ -137,7 +137,7 @@ namespace VMCReplaceAvatar
                 SaveConfig();
             }
 
-            _handMenu.Bind(this, vrmAnimator, null, AvatarLayer);
+            _handMenu.Bind(this, vrmAnimator, null, UILayer);
             if (generatedNow)
             {
                 var prepared = _preparedAvatar;

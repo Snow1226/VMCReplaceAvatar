@@ -279,7 +279,7 @@ namespace VMCReplaceAvatar
                     _avatarArmature = armature.transform;
                     var descriptor = _avatarModel.GetComponentInChildren<ImitatedDescriptor>(true);
                     BindLocomotion(descriptor);
-                    _handMenu.Bind(this, _avatarModel.GetComponent<Animator>(), descriptor, AvatarLayer);
+                    _handMenu.Bind(this, _avatarModel.GetComponent<Animator>(), descriptor, UILayer);
                     //VRM Mesh非表示
                     Renderer[] vrmRenderers = _vrmModel.GetComponentsInChildren<Renderer>(true);
                     foreach (var renderer in vrmRenderers)

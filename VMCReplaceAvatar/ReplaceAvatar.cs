@@ -65,7 +65,7 @@ namespace VMCReplaceAvatar
 
             LoadConfig();
             _handMenu = gameObject.AddComponent<HandExpressionMenu>();
-            _handMenu.Bind(this, null, null, AvatarLayer);
+            _handMenu.Bind(this, null, null, UILayer);
             var controller = FindObjectOfType<ControlWPFWindow>();
             if (controller != null && !string.IsNullOrEmpty(controller.lastLoadedConfigPath))
                 OnConfigLoaded(controller.lastLoadedConfigPath);
