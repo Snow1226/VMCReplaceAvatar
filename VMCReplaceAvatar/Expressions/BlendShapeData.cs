@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Expressions
 {
     public class BlendShapeData
     {

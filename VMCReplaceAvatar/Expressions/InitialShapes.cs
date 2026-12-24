@@ -5,13 +5,13 @@ using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Expressions
 {
     public class InitialShapes : MonoBehaviour
     {
         public List<BlendShapeData> initialBlendShapes = new List<BlendShapeData>();
 
-        private void Awake() 
+        private void Awake()
         {
             try
             {

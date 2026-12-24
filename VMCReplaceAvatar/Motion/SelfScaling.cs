@@ -1,6 +1,7 @@
 ﻿using UnityEngine;
+using VMCReplaceAvatar.Configuration;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Motion
 {
     public class SelfScaling : MonoBehaviour
     {

@@ -5,7 +5,7 @@ using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Motion
 {
     public class BoneConstraint : MonoBehaviour
     {

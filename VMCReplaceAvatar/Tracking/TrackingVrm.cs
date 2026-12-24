@@ -8,8 +8,9 @@ using UniGLTF;
 using UniVRM10;
 using UnityEngine;
 using Object = UnityEngine.Object;
+using VMCReplaceAvatar.Configuration;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Tracking
 {
     internal static partial class TrackingVrm
     {

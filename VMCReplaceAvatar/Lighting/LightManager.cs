@@ -3,8 +3,9 @@ using System.Diagnostics;
 using UnityEngine;
 using VRCLightVolumes;
 using VMCReplaceAvatar.Osc;
+using VMCReplaceAvatar.Configuration;
 
-namespace VMCReplaceAvatar.LightManager
+namespace VMCReplaceAvatar.Lighting
 {
     public class LightManager : MonoBehaviour
     {

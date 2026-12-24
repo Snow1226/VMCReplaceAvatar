@@ -5,8 +5,10 @@ using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
+using VMCReplaceAvatar.Configuration;
+using VMCReplaceAvatar.Tracking;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Expressions
 {
     internal static class BlendShapePreset
     {

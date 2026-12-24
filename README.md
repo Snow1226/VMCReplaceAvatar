@@ -25,6 +25,28 @@ Zipファイルの中身をフォルダごとVirtualMotionCaptureのフォルダ
 ## 使い方  
 Avatar Changeボタンを押して、事前にVRC用Projectから出力したアバターをロードしてください。  
 ※現状キャリブレーション前に呼び出さないと位置が正常になりません。  
+
+### Expression パネル
+VMC 画面の円形メニューは **Expression / Setting** の2項目から始まります。手元のメニューでは Calibration と Load Avatar も使えます。Back で前の階層に戻ります。
+
+**Setting → Locomotion** はアバターを読み込むたびに OFF で始まります。ON にするとアバターの Locomotion コントローラーが首・頭、両腕、両手の指、両脚を動かします。腰の水平移動から VelocityX・VelocityZ・VelocityMagnitude を計算し、停止中や歩行中のアニメーションはコントローラーの設定に従います。OFF で これらのボーンは VMC の追跡に戻ります。ImitatedDescriptor の External と Overlay に対応し、FX とは別の Locomotion コントローラーが必要です。VMC 向けの External 出力では ON の間だけ Overlay に切り替えます。利用できない場合は N/A と表示します。
+
+画面下部の Protocol の左にある Expression ボタンで開きます。円形メニューの項目をクリックすると、手元のメニューと同じアバターを操作できます。Radial Puppet は選択したボタンの円周をドラッグし、Two Axis・Four Axis Puppet は中央のパッドをドラッグします。調整が終わったら Back を押してください。
+
+Menu settings の Menu button で、起動ボタンを Y/B（左 Y・右 B、初期設定）と X/A（左 X・右 A）から選べます。Confirm で手元の円形メニュー全体の決定方法を切り替えます。起動ボタン、決定方法、Menu Size（サイズ）、Hold time（長押し時間）は VMCReplaceAvatar.json に自動保存され、次回起動時に復元されます。
+
+- **Trigger** は方向を選んでトリガーを押すと決定します。
+- **Full tilt（初期設定）** はスティックを95%以上倒すと決定します。次の操作は一度中央付近（25%以下）に戻してから行います。Puppet の値を調整中は自動決定しません。
+
+変更はすぐに反映され、次回起動時も維持されます。Restore menu defaults で起動ボタン、決定方法、手元のメニューサイズ、長押し時間を初期値に戻します。
+
+### コントローラの円形メニュー
+
+1. **Expression** でアバターの ImitatedDescriptor に含まれるメニューを開きます。
+2. **Calibration** で I Pose または T Pose を選んで決定します。正面に全身ミラーが表示されるので、3秒の待機中にポーズを取ってください。キャリブレーションが終了するとミラーは自動で閉じます。VRM の読み込みが必要です。
+3. **Load Avatar** で履歴からファイル名を選んで決定すると読み込みます。存在する .avatar を最近使った順に6件ずつ表示します。Next で次のページへ、Back で前のページへ戻ります。
+4. **Setting** の Menu Size でスティックを一度中央に戻してから回すと、手元のメニューサイズを50～200%に調整できます。トリガーか起動ボタンの短押しで調整を終えます。Confirm は選択するたびに Full tilt と Trigger が切り替わり、現在の設定が表示されます。画面の Expression パネルと設定を共有します。
+
   
 ## 設定
 <img width="1283" height="749" alt="image" src="https://github.com/user-attachments/assets/3bef98f3-14ff-4827-a041-16c3c53c91ae" />

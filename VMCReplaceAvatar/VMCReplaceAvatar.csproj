@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -31,6 +31,22 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="neigerium.imitateddescriptor">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\neigerium.imitateddescriptor.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityEngine.UIModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="Assembly-CSharp">
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\Assembly-CSharp.dll</HintPath>
       <Private>False</Private>
@@ -89,6 +105,10 @@
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\VMCMod.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="Unity.XR.OpenVR">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\Unity.XR.OpenVR.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="UnityMemoryMappedFile">
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityMemoryMappedFile.dll</HintPath>
       <Private>False</Private>
@@ -107,30 +127,44 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="BlendShapeData.cs" />
-    <Compile Include="BlendShapeSetup.cs" />
-    <Compile Include="BlendShapeSync.cs" />
-    <Compile Include="BoneConstraint.cs" />
-    <Compile Include="InitialShapes.cs" />
-    <Compile Include="InitialTransform.cs" />
-    <Compile Include="FloorOffset.cs" />
-    <Compile Include="LightManager\LightManager.cs" />
+    <Compile Include="Calibration\CalibrationInput.cs" />
+    <Compile Include="Calibration\CalibrationMirror.cs" />
+    <Compile Include="Configuration\Config.cs" />
+    <Compile Include="Configuration\ConfigStore.cs" />
+    <Compile Include="Expressions\BlendShapeData.cs" />
+    <Compile Include="Expressions\BlendShapeSetup.cs" />
+    <Compile Include="Expressions\BlendShapeSync.cs" />
+    <Compile Include="Expressions\InitialShapes.cs" />
+    <Compile Include="Floor\FloorOffset.cs" />
+    <Compile Include="Lighting\LightManager.cs" />
     <Compile Include="Logger.cs" />
+    <Compile Include="Menus\HandExpressionMenu.cs" />
+    <Compile Include="Menus\RadialDial.cs" />
+    <Compile Include="Menus\TiltConfirmation.cs" />
+    <Compile Include="Motion\BoneConstraint.cs" />
+    <Compile Include="Motion\InitialTransform.cs" />
+    <Compile Include="Motion\PositionConstraintScaleSync.cs" />
+    <Compile Include="Motion\ScaleSync.cs" />
+    <Compile Include="Motion\SelfScaling.cs" />
     <Compile Include="Osc\OscClient.cs" />
     <Compile Include="Osc\OscDataHandle.cs" />
     <Compile Include="Osc\OscDataType.cs" />
     <Compile Include="Osc\OscMessageDispatcher.cs" />
-    <Compile Include="Osc\OscPacketEncorder.cs" />
+    <Compile Include="Osc\OscPacketEncoder.cs" />
     <Compile Include="Osc\OscPacketParser.cs" />
     <Compile Include="Osc\OscServer.cs" />
-    <Compile Include="PositionConstraintScaleSync.cs" />
-    <Compile Include="ReplaceAvatar.cs" />
-    <Compile Include="TrackingVrm.cs" />
-    <Compile Include="TrackingVrm.Face.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
-    <Compile Include="ScaleSync.cs" />
-    <Compile Include="SelfScaling.cs" />
-    <Compile Include="Config.cs" />
+    <Compile Include="ReplaceAvatar.Calibration.cs" />
+    <Compile Include="ReplaceAvatar.Cameras.cs" />
+    <Compile Include="ReplaceAvatar.cs" />
+    <Compile Include="ReplaceAvatar.Expression.cs" />
+    <Compile Include="ReplaceAvatar.Floor.cs" />
+    <Compile Include="ReplaceAvatar.Interface.cs" />
+    <Compile Include="ReplaceAvatar.Loading.cs" />
+    <Compile Include="ReplaceAvatar.Models.cs" />
+    <Compile Include="ReplaceAvatar.Motion.cs" />
+    <Compile Include="Tracking\TrackingVrm.cs" />
+    <Compile Include="Tracking\TrackingVrm.Face.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 </Project>

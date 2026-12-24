@@ -1,12 +1,16 @@
 ﻿using Newtonsoft.Json;
 using System.Collections.Generic;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Configuration
 {
     [JsonObject(MemberSerialization.OptIn)]
     public class Config
     {
         [JsonProperty] public bool DisplayUIatStartup = true;
+        [JsonProperty] public bool HandMenuUseXA = false;
+        [JsonProperty] public bool HandMenuConfirmOnTilt = true;
+        [JsonProperty] public float HandMenuScale = 1f;
+        [JsonProperty] public float HandMenuHoldSeconds = 0.5f;
         [JsonProperty] public bool avatarSelfScaling = false;
         internal bool MeasuringFloor;
         internal bool SelfScalingEnabled => avatarSelfScaling && !MeasuringFloor;
@@ -25,6 +29,7 @@ namespace VMCReplaceAvatar
         [JsonProperty] public List<AvatarFloorOffset> avatarFloorOffsets = new List<AvatarFloorOffset>();
 
         [JsonProperty] public string LastSelectedAvatarPath = "";
+        [JsonProperty] public List<string> avatarHistory = new List<string>();
         [JsonProperty] public List<GeneratedVrmEntry> generatedVrms = new List<GeneratedVrmEntry>();
     }
 

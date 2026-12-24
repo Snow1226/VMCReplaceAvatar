@@ -1,6 +1,7 @@
 ﻿using UnityEngine;
+using VMCReplaceAvatar.Configuration;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Motion
 {
     public class PositionConstraintScaleSync : MonoBehaviour
     {
@@ -13,6 +14,7 @@ namespace VMCReplaceAvatar
 
         private void Update()
         {
+            if (TargetConstraintObject == null) return;
             if(config != null && config.SelfScalingEnabled)
                 IsSync = true;
             else
@@ -20,6 +22,7 @@ namespace VMCReplaceAvatar
 
             if (IsSync && TargetScaleReferenceObject != null)
             {
+                if (!ScaleSync.IsUsable(TargetScaleReferenceObject.transform.localScale)) return;
                 if (IsLocal)
                 {
                     _currentPosition.x = TargetConstraintObject.transform.localPosition.x * (1 / TargetScaleReferenceObject.transform.localScale.x);
@@ -40,11 +43,12 @@ namespace VMCReplaceAvatar
                 else
                     _currentPosition = TargetConstraintObject.transform.position;
             }
+            if (!ScaleSync.IsFinite(_currentPosition)) return;
             if (IsLocal)
                 transform.localPosition = _currentPosition;
             else
                 transform.position = _currentPosition;
-        
+
             transform.localRotation = TargetConstraintObject.transform.localRotation;
         }
     }

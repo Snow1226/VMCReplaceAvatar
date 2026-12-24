@@ -1,7 +1,8 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
+using VMCReplaceAvatar.Configuration;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Expressions
 {
     public class BlendShapeSync : MonoBehaviour
     {

@@ -1,6 +1,6 @@
 ﻿using UnityEngine;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Motion
 {
     public class InitialTransform : MonoBehaviour
     {

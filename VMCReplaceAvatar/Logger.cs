@@ -29,7 +29,7 @@ namespace VMCReplaceAvatar
             _logFilePath = Path.Combine(logDir, "ReplaceAvatarLog" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".txt");
         }
 
-        private void LocalLog(string message, LogLevel level = LogLevel.Debug)
+        internal void LocalLog(string message, LogLevel level = LogLevel.Debug)
         {
             File.AppendAllText(_logFilePath, "[" + level.ToString() + " @ " + DateTime.Now.ToString("yy/MM/dd HH:mm:ss") + " | " + "ReplaceAvatar] " + message + Environment.NewLine);
         }

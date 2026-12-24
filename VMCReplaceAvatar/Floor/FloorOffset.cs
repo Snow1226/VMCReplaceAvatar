@@ -6,9 +6,11 @@ using System.Text;
 using System.Threading.Tasks;
 using UnityEngine;
 using VMC;
+using VMCReplaceAvatar.Motion;
 using System.Runtime.InteropServices;
+using VMCReplaceAvatar.Configuration;
 
-namespace VMCReplaceAvatar
+namespace VMCReplaceAvatar.Floor
 {
     public class FloorOffset : MonoBehaviour
     {
@@ -96,13 +98,15 @@ namespace VMCReplaceAvatar
 
         private float FloorOffsetCalculate()
         {
-            var scale = new Vector3(1.0f / _scaleSyncTarget.transform.localScale.x, 1.0f / _scaleSyncTarget.transform.localScale.y, 1.0f / _scaleSyncTarget.transform.localScale.z) ;
-            return -Vector3.Scale(scale, _scaleSyncTarget.transform.localPosition).y;
+            var root = _scaleSyncTarget.transform;
+            if (!ScaleSync.IsUsable(root.localScale) || !ScaleSync.IsFinite(root.localPosition)) return 0f;
+            return -root.localPosition.y / root.localScale.y;
         }
 
         private void LateUpdate()
         {
-            if (_scaleSyncTarget != null)
+            if (_scaleSyncTarget != null && ScaleSync.IsUsable(_scaleSyncTarget.transform.localScale)
+                && ScaleSync.IsFinite(_scaleSyncTarget.transform.localPosition))
             {
                 if (_currentScale != _scaleSyncTarget.transform.localScale.y)
                 {
