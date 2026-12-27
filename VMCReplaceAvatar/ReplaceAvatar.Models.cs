@@ -29,16 +29,14 @@ namespace VMCReplaceAvatar
             _setup?.Suspend();
             _setup = null;
             _loadedAvatarPath = null;
-            _canEditExpressions = false;
-            _ownsTrackingVrm = false;
             UsesTrackingFaceMeshes = false;
             string loadedPath = VMC.Settings.Current.VRMPath;
             bool restoreAvatar = !string.IsNullOrEmpty(_startupVrmPath) &&
                 string.Equals(loadedPath, _startupVrmPath, StringComparison.OrdinalIgnoreCase);
             _startupConfigSeen = true;
             _startupVrmPath = null;
-            bool generatedNow = _preparedAvatar != null && !string.IsNullOrEmpty(_pendingVrmPath) &&
-                string.Equals(loadedPath, _pendingVrmPath, StringComparison.OrdinalIgnoreCase);
+            bool generatedNow = _preparedAvatar != null && currentModel == _pendingTrackingModel;
+            if (!generatedNow) _activeBindings = null;
 
             CancelAdjustment();
             if (_rootObject != null) Destroy(_rootObject);
@@ -104,8 +102,7 @@ namespace VMCReplaceAvatar
             var avatarMeshSetting = _config.vrmAvatarMeshSettings.Find(x => x != null && x.avatarName == _currentModelName);
             _currentAvatarMeshSetting = avatarMeshSetting ?? new VRMAvatarMeshSetting { avatarName = _currentModelName };
             bool trackingVrm = generatedNow || (!string.IsNullOrEmpty(loadedPath) &&
-                string.Equals(Path.GetDirectoryName(loadedPath), TrackingVrm.DirectoryPath, StringComparison.OrdinalIgnoreCase));
-            _ownsTrackingVrm = generatedNow || (restoreAvatar && trackingVrm);
+                string.Equals(Path.GetDirectoryName(loadedPath), TrackingVrm.LegacyDirectoryPath, StringComparison.OrdinalIgnoreCase));
             UsesTrackingFaceMeshes = trackingVrm;
             if (trackingVrm)
             {
@@ -120,7 +117,7 @@ namespace VMCReplaceAvatar
                     .Select(name => new MeshSetting
                     {
                         meshName = name,
-                        isSync = generatedNow || (previous.Find(x => x.meshName == name)?.isSync ?? true)
+                        isSync = previous.Find(x => x.meshName == name)?.isSync ?? true
                     }).ToList();
                 _scrollPosition = Vector2.zero;
                 SaveConfig();
@@ -159,7 +156,7 @@ namespace VMCReplaceAvatar
             }
             else if (restoreAvatar && File.Exists(_config.LastSelectedAvatarPath))
             {
-                LoadAvatar(_config.LastSelectedAvatarPath);
+                SelectAvatar(_config.LastSelectedAvatarPath);
             }
         }
 

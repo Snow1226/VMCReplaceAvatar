@@ -45,6 +45,9 @@ namespace VMCReplaceAvatar.Configuration
         [JsonProperty] public string LastSelectedAvatarPath = "";
         [JsonProperty] public List<string> avatarHistory = new List<string>();
         [JsonProperty] public List<GeneratedVrmEntry> generatedVrms = new List<GeneratedVrmEntry>();
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public Dictionary<string, string> blendShapeJsonByAvatar =
+            new Dictionary<string, string>(System.StringComparer.OrdinalIgnoreCase);
     }
 
     public class GeneratedVrmEntry

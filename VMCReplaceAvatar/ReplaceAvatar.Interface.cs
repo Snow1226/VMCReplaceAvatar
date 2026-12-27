@@ -113,9 +113,6 @@ namespace VMCReplaceAvatar
         private void OnDisable()
         {
             _gestures.Release();
-            if (_leftMarker != null) Destroy(_leftMarker);
-            if (_rightMarker != null) Destroy(_rightMarker);
-            _leftMarker = _rightMarker = null;
             ReleaseArms();
             FlushMenuSettings();
             DetachCalibrationCheck();
@@ -226,9 +223,9 @@ namespace VMCReplaceAvatar
                     _setup.Suspend();
                     _setup = null;
                 }
-                else if (_setup.SaveRequested)
+                else if (_setup.ApplyRequested)
                 {
-                    _setup.SaveRequested = false;
+                    _setup.ApplyRequested = false;
                     ImportTrackingVrm(_loadedAvatarPath, _setup.Snapshot());
                 }
                 return;
@@ -494,12 +491,10 @@ namespace VMCReplaceAvatar
                         _config.PrioritizeFaceBlendShapeSync = preferSync;
                         ConfigStore.Save(_config);
                     }
-                    if (_canEditExpressions && _avatarModel != null && !_generatingVrm &&
+                    if (UsesTrackingFaceMeshes && _avatarModel != null && !_generatingVrm &&
                         GUILayout.Button("BlendShapeProxy Setup", GUILayout.Height(28)))
                     {
-                        var file = new FileInfo(_loadedAvatarPath);
-                        var saved = _config.generatedVrms?.Find(e => e != null && e.Matches(file));
-                        _setup = new BlendShapeSetup(_avatarModel, _avatarFileName, saved?.expressions);
+                        _setup = new BlendShapeSetup(_avatarModel, _avatarFileName, _activeBindings, LinkBlendShapeJson);
                         _setup.Resume();
                     }
 

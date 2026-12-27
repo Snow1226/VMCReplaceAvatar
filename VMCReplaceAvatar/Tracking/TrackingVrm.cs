@@ -14,25 +14,9 @@ namespace VMCReplaceAvatar.Tracking
 {
     internal static partial class TrackingVrm
     {
-        internal static string DirectoryPath => Path.Combine(
+        // Recognize older VMC configurations that still point at a generated file.
+        internal static string LegacyDirectoryPath => Path.Combine(
             Path.GetDirectoryName(typeof(TrackingVrm).Assembly.Location), "GeneratedVRM");
-
-        internal static string FindCached(string fileName)
-        {
-            // Only accept our content-addressed files inside GeneratedVRM.
-            if (fileName == null || fileName.Length != 68 ||
-                !fileName.EndsWith(".vrm", StringComparison.OrdinalIgnoreCase) ||
-                !fileName.Take(64).All(Uri.IsHexDigit)) return null;
-
-            var path = Path.Combine(DirectoryPath, fileName);
-            if (!File.Exists(path)) return null;
-            using (var file = File.OpenRead(path))
-            using (var hash = System.Security.Cryptography.SHA256.Create())
-            {
-                var key = BitConverter.ToString(hash.ComputeHash(file)).Replace("-", "");
-                return fileName.StartsWith(key, StringComparison.OrdinalIgnoreCase) ? path : null;
-            }
-        }
 
         // Copy only the paths to mapped bones. Keep intermediate transforms, including
         // the Armature, so local rotations can be used by the existing constraints.
@@ -50,7 +34,7 @@ namespace VMCReplaceAvatar.Tracking
             return copy;
         }
 
-        internal static string Export(GameObject avatar, string avatarPath, Logger log, List<AvatarExpressionBinding> setup)
+        internal static byte[] Export(GameObject avatar, string avatarPath, Logger log, List<AvatarExpressionBinding> setup)
         {
             var animator = avatar.GetComponent<Animator>();
             if (animator == null || animator.avatar == null || !animator.avatar.isValid || !animator.isHuman)
@@ -96,30 +80,7 @@ namespace VMCReplaceAvatar.Tracking
                 var bytes = Vrm10Exporter.Export(new GltfExportSettings { ExportOnlyBlendShapePosition = true }, root, vrmMeta: meta);
                 Validate(bytes, bones.Count, expressions, shapeNames);
 
-                // VMC can reopen the selected VRM on startup. Keep its path valid
-                // across sessions, and reuse identical generated files.
-                Directory.CreateDirectory(DirectoryPath);
-                string key;
-                using (var hash = System.Security.Cryptography.SHA256.Create())
-                    key = BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-", "");
-                string path = Path.Combine(DirectoryPath, key + ".vrm");
-                if (FindCached(key + ".vrm") == null)
-                {
-                    var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                    try
-                    {
-                        File.WriteAllBytes(temp, bytes);
-                        if (File.Exists(path))
-                            File.Replace(temp, path, temp + ".bak");
-                        else
-                            File.Move(temp, path);
-                    }
-                    finally
-                    {
-                        if (File.Exists(temp)) File.Delete(temp);
-                    }
-                }
-                return path;
+                return bytes;
             }
             finally
             {

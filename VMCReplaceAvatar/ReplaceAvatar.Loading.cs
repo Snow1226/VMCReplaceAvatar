@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using UniGLTF;
+using UniVRM10;
 using UnityEngine;
 using UnityEngine.Animations;
 using VMC;
@@ -16,13 +19,129 @@ namespace VMCReplaceAvatar
     public partial class ReplaceAvatar
     {
         private bool _generatingVrm;
-        private string _pendingVrmPath;
+        private GameObject _pendingTrackingModel;
         private string _pendingAvatarPath;
         private GameObject _preparedAvatar;
 
-        private bool _ownsTrackingVrm;
-        private bool _canEditExpressions;
         private string _loadedAvatarPath;
+        private List<AvatarExpressionBinding> _activeBindings;
+
+        private void LinkBlendShapeJson(string jsonPath)
+        {
+            _config.blendShapeJsonByAvatar[Path.GetFullPath(_loadedAvatarPath)] = Path.GetFullPath(jsonPath);
+            ConfigStore.Save(_config);
+        }
+
+        private List<AvatarExpressionBinding> ReadAvatarBindings(GameObject avatar, string avatarPath)
+        {
+            var file = new FileInfo(avatarPath);
+            if (!_config.blendShapeJsonByAvatar.TryGetValue(file.FullName, out var path))
+                return _config.generatedVrms?.Find(e => e != null && e.Matches(file))?.expressions;
+            try
+            {
+                var expressions = new HashSet<string>(TrackingVrm.Presets.Concat(TrackingVrm.PerfectSync));
+                var shapes = new HashSet<(string, string)>();
+                foreach (var renderer in avatar.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    var mesh = renderer.sharedMesh;
+                    if (mesh == null) continue;
+                    for (int i = 0; i < mesh.blendShapeCount; i++)
+                        shapes.Add((renderer.name, mesh.GetBlendShapeName(i)));
+                }
+                return BlendShapePreset.Decode(File.ReadAllText(path),
+                    (expression, mesh, shape) => expressions.Contains(expression) && shapes.Contains((mesh, shape)));
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is InvalidDataException || ex is Newtonsoft.Json.JsonException || ex is ArgumentException ||
+                ex is OverflowException || ex is FormatException || ex is NotSupportedException ||
+                ex is InvalidCastException)
+            {
+                ModLogger.LogWarning($"Cannot load BlendShapeProxy {path}: {ex.Message}. Using automatic bindings.");
+                return null;
+            }
+        }
+
+        // LoadNewModel is public, but VMC's path-based importer sets these two properties privately.
+        private static void PrepareTrackingModel(ControlWPFWindow controller, Vrm10Instance instance, byte[] bytes)
+        {
+            var type = typeof(ControlWPFWindow);
+            var compute = type.GetMethod("ComputeHash", BindingFlags.Static | BindingFlags.NonPublic,
+                null, new[] { typeof(byte[]) }, null);
+            var hash = type.GetProperty("CurrentVRMHash")?.GetSetMethod(true);
+            var posture = type.GetProperty("BonePostureConverter")?.GetSetMethod(true);
+            if (compute == null || hash == null || posture == null)
+                throw new MissingMemberException("Unsupported VMC model importer.");
+            var converter = BonePostureConverter.Capture(instance);
+            hash.Invoke(controller, new[] { compute.Invoke(null, new object[] { bytes }) });
+            posture.Invoke(controller, new object[] { converter });
+        }
+
+        private async void ImportTrackingVrm(string path, List<AvatarExpressionBinding> edits)
+        {
+            if (_generatingVrm) return;
+            var controller = FindObjectOfType<ControlWPFWindow>();
+            if (controller == null) { ModLogger.LogError("VMC controller unavailable."); return; }
+            _generatingVrm = true;
+            var previousModel = _vrmModel;
+            Vrm10Instance instance = null;
+            try
+            {
+                _pendingAvatarPath = Path.GetFullPath(path);
+                _preparedAvatar = Instantiate(LoadAvatarPrefab(path), Vector3.zero, Quaternion.identity);
+                var bindings = edits ?? ReadAvatarBindings(_preparedAvatar, path);
+                // Expressions must be bound before UniVRM builds its runtime expression table.
+                var bytes = TrackingVrm.Export(_preparedAvatar, path, ModLogger, bindings);
+                _preparedAvatar.SetActive(false);
+                instance = await Vrm10.LoadBytesAsync(bytes, showMeshes: false,
+                    awaitCaller: new RuntimeOnlyAwaitCaller(0.001f));
+                if (this == null || controller == null || previousModel != _vrmModel) return;
+                if (instance == null) throw new InvalidDataException("VRM 1.0 import failed.");
+                var runtime = instance.GetComponent<RuntimeGltfInstance>();
+                if (runtime == null || runtime.Root == null) throw new InvalidDataException("Missing VRM root.");
+                PrepareTrackingModel(controller, instance, bytes);
+                _pendingTrackingModel = runtime.Root;
+                _activeBindings = bindings;
+                // VMC reimports this setting as a real VRM on startup. Never persist a bundle here.
+                VMC.Settings.Current.VRMPath = string.Empty;
+                controller.LoadNewModel(_pendingTrackingModel);
+                if (_vrmModel != _pendingTrackingModel || _preparedAvatar != null || _avatarModel == null)
+                    throw new InvalidOperationException("VMC did not apply the prepared avatar.");
+
+                var meta = instance.Vrm.Meta;
+                controller.VRMmetaLoadedAction?.Invoke(new UnityMemoryMappedFile.VRMData
+                {
+                    FilePath = string.Empty, Title = meta.Name, Version = meta.Version,
+                    Author = string.Join(", ", meta.Authors)
+                });
+                if (controller.server != null && _vrmModel == _pendingTrackingModel)
+                {
+                    // ControlPanel checks CurrentVRMFilePath separately from VRMLoadStatus
+                    // when opening calibration. Identify the in-memory model by its source.
+                    await controller.server.SendCommandAsync(new UnityMemoryMappedFile.PipeCommands.LoadVRMPath
+                    {
+                        Path = _pendingAvatarPath
+                    });
+                    if (this != null && controller != null && _vrmModel == _pendingTrackingModel)
+                        await controller.server.SendCommandAsync(new UnityMemoryMappedFile.PipeCommands.VRMLoadStatus { Valid = true });
+                }
+                ModLogger.Log($"Loaded tracking VRM in memory for {path}");
+            }
+            catch (Exception ex)
+            {
+                if (_setup != null) _setup.Error = "Could not apply setup. See the mod log.";
+                ModLogger.LogError($"Avatar to VRM conversion or import failed: {ex}");
+            }
+            finally
+            {
+                // After LoadNewModel VMC owns the instance, including its eventual disposal.
+                if (instance != null && _pendingTrackingModel == null) Destroy(instance.gameObject);
+                if (_preparedAvatar != null) Destroy(_preparedAvatar);
+                _preparedAvatar = null;
+                _pendingTrackingModel = null;
+                _pendingAvatarPath = null;
+                _generatingVrm = false;
+            }
+        }
 
         private static GameObject LoadAvatarPrefab(string path)
         {
@@ -41,36 +160,6 @@ namespace VMCReplaceAvatar
             {
                 bundle.Unload(false);
             }
-        }
-
-        private string GetOrCreateTrackingVrm(GameObject avatar, string path, List<AvatarExpressionBinding> edits)
-        {
-            var source = new FileInfo(path);
-            if (_config.generatedVrms == null) _config.generatedVrms = new List<GeneratedVrmEntry>();
-            var entries = _config.generatedVrms;
-            var entry = entries.Find(x => x != null && x.Matches(source));
-            var cached = edits == null ? TrackingVrm.FindCached(entry?.vrmFileName) : null;
-            if (cached != null)
-            {
-                ModLogger.Log($"Reusing tracking VRM: {source.Name} -> {entry.vrmFileName}");
-                return cached;
-            }
-
-            var setup = edits ?? entry?.expressions;
-            var generated = TrackingVrm.Export(avatar, source.FullName, ModLogger, setup);
-            entries.RemoveAll(x => x == null || string.Equals(x.avatarPath, source.FullName, StringComparison.OrdinalIgnoreCase));
-            entries.Add(new GeneratedVrmEntry
-            {
-                formatVersion = GeneratedVrmEntry.CurrentFormat,
-                expressions = setup,
-                avatarPath = source.FullName,
-                avatarSize = source.Length,
-                avatarLastWriteUtcTicks = source.LastWriteTimeUtc.Ticks,
-                vrmFileName = Path.GetFileName(generated)
-            });
-            SaveConfig();
-            ModLogger.Log($"Generated tracking VRM: {source.Name} -> {generated}");
-            return generated;
         }
 
         private void ChangeAvatar()
@@ -94,86 +183,13 @@ namespace VMCReplaceAvatar
         internal void SelectAvatar(string path)
         {
             if (_generatingVrm || _calibrating || !File.Exists(path)) return;
-            if (_vrmModel != null)
+            if (_vrmModel != null && !UsesTrackingFaceMeshes)
             {
                 try { LoadAvatar(path); }
                 catch (Exception ex) { ModLogger.LogError($"Failed to load {path}: {ex}"); }
                 return;
             }
             ImportTrackingVrm(path, null);
-        }
-
-        private async void ImportTrackingVrm(string path, List<AvatarExpressionBinding> edits)
-        {
-            if (_generatingVrm) return;
-            var previousModel = _vrmModel;
-            var controller = FindObjectOfType<ControlWPFWindow>();
-            if (controller == null || controller.server == null)
-            {
-                if (_setup != null) _setup.Error = "VMC control panel unavailable.";
-                ModLogger.LogError("The VMC control panel connection is unavailable.");
-                return;
-            }
-
-            _generatingVrm = true;
-            string previousPath = VMC.Settings.Current.VRMPath;
-            bool sentPath = false;
-            try
-            {
-                _preparedAvatar = Instantiate(LoadAvatarPrefab(path), Vector3.zero, Quaternion.identity);
-                _pendingAvatarPath = path;
-                _pendingVrmPath = GetOrCreateTrackingVrm(_preparedAvatar, path, edits);
-                _preparedAvatar.SetActive(false);
-
-                // Mirror VMC's ApplySettings. ImportVRM dispatches OnModelLoaded,
-                // which consumes the prepared instance instead of the previous avatar.
-                await controller.server.SendCommandAsync(new UnityMemoryMappedFile.PipeCommands.LoadVRMPath { Path = _pendingVrmPath });
-                sentPath = true;
-                if (this == null || _vrmModel != previousModel) return;
-                await controller.ImportVRM(_pendingVrmPath);
-                if (this == null) return;
-                if (_vrmModel == null || _preparedAvatar != null || _avatarModel == null ||
-                    !string.Equals(VMC.Settings.Current.VRMPath, _pendingVrmPath, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (_setup != null) _setup.Error = "Import failed. See the mod log.";
-                    ModLogger.LogError("Generated VRM was not applied to the selected avatar.");
-                    return;
-                }
-                var notify = controller.VRMmetaLoadedAction;
-                if (notify != null)
-                {
-                    var loaded = _vrmModel;
-                    var meta = await controller.LoadVRMMetaAsync(_pendingVrmPath);
-                    if (this != null && loaded != null && loaded == _vrmModel) notify(meta);
-                }
-                ModLogger.Log("Generated VRM import completed.");
-            }
-            catch (Exception ex)
-            {
-                if (_setup != null) _setup.Error = "Could not apply setup. See the mod log.";
-                ModLogger.LogError($"Avatar to VRM conversion or import failed: {ex}");
-            }
-            finally
-            {
-                if (_preparedAvatar != null) Destroy(_preparedAvatar);
-                if (sentPath && _vrmModel == previousModel && controller != null)
-                {
-                    try
-                    {
-                        if (VMC.Settings.Current.VRMPath == _pendingVrmPath)
-                            VMC.Settings.Current.VRMPath = previousPath;
-                        await controller.server.SendCommandAsync(new UnityMemoryMappedFile.PipeCommands.LoadVRMPath { Path = VMC.Settings.Current.VRMPath });
-                    }
-                    catch (Exception ex)
-                    {
-                        ModLogger.LogError($"Failed to restore VMC VRM path: {ex}");
-                    }
-                }
-                _preparedAvatar = null;
-                _pendingVrmPath = null;
-                _pendingAvatarPath = null;
-                _generatingVrm = false;
-            }
         }
 
         private void LoadAvatar(string avatarPath, GameObject prepared = null)
@@ -214,11 +230,6 @@ namespace VMCReplaceAvatar
                     _avatarModel = prepared != null ? prepared :
                         Instantiate(avatar, _vrmPose.transform.localPosition, _vrmPose.transform.localRotation);
                     _loadedAvatarPath = avatarPath;
-                    var sourceFile = new FileInfo(avatarPath);
-                    _canEditExpressions = _ownsTrackingVrm && sourceFile.Exists &&
-                        _config.generatedVrms?.Exists(entry => entry != null && entry.Matches(sourceFile) &&
-                            string.Equals(entry.vrmFileName, Path.GetFileName(VMC.Settings.Current.VRMPath),
-                                StringComparison.OrdinalIgnoreCase)) == true;
                     if (prepared != null) _avatarModel.SetActive(true);
                     _avatarModel.transform.localScale = _vrmPose.transform.localScale;
 

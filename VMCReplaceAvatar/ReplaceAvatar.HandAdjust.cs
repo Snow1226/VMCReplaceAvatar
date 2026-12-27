@@ -97,41 +97,7 @@ namespace VMCReplaceAvatar
             ? $"{DialToCm(value):F1} cm"
             : (section == Section.MenuSize ? HandMenuScale : value).ToString("P0");
 
-        private GameObject _leftMarker, _rightMarker;
         private Transform _hmdEyeParent;
-
-        private void UpdateControllerMarkers(bool beforeRender)
-        {
-            if (_config == null) return;
-            UpdateMarker(ref _leftMarker, true);
-            UpdateMarker(ref _rightMarker, false);
-
-            void UpdateMarker(ref GameObject marker, bool left)
-            {
-                if (!TryHandTargetPose(left, beforeRender, out var position, out _))
-                {
-                    if (marker != null) marker.SetActive(false);
-                    return;
-                }
-                if (marker == null)
-                {
-                    marker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    marker.name = left ? "Left controller origin" : "Right controller origin";
-                    marker.layer = AvatarLayer;
-                    marker.transform.localScale = Vector3.one * 0.05f;
-                    var collider = marker.GetComponent<SphereCollider>();
-                    collider.enabled = false;
-                    Destroy(collider);
-                    var renderer = marker.GetComponent<Renderer>();
-                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    var properties = new MaterialPropertyBlock();
-                    properties.SetColor("_Color", left ? Color.cyan : Color.magenta);
-                    renderer.SetPropertyBlock(properties);
-                }
-                marker.transform.position = position;
-                if (!marker.activeSelf) marker.SetActive(true);
-            }
-        }
 
         internal void ToggleHandAdjust()
         {

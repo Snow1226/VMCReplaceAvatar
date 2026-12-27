@@ -7,11 +7,9 @@ BeatSaber用アバターとして使用することを想定しています。
 ・VirtualMotion Capture (ModはFANBOX支援版限定の機能です）  
 [https://vmc.info/](https://vmc.info/)  
 
-・基準となるVRM  
-VirtualMotionCaptureが制御するVRMからアバターの動きをもらうため、  
-基本となるVRMが１つ必要になります。  
-読み込むVRCアバターと同じ素体のVRMが必要です。  
-  
+・基準となるVRM（任意）
+VRMを先に読み込む場合は、アバターと同じ素体のVRMを使用してください。未ロードの場合は .avatar からトラッキング用のVRM 1.0をメモリ内に生成します。
+
 ・AvatarExporter(アバターデータ出力用)  
 [PhysicsConverter](https://github.com/Snow1226/PhysicsConverter)
 
@@ -39,15 +37,15 @@ SteamVR のバインドと、[Gesture パラメータ](https://creators.vrchat.c
 
 **Setting → Hand Adjust → Adjust** は初期状態では OFF です。ON にすると、SteamVR で追跡できる側の上腕・前腕の角度転写を止め、左右それぞれの指の付け根（親指を含む近位ボーンの平均位置）がコントローラの原点に届くように腕を曲げます。付け根ボーンがない場合は手首を使います。手首のひねりの 50% を前腕、25% を上腕の軸回転に反映します。肘は VRM の曲げ方向を参考にし、届かないときは骨の長さを変えずに目標に向けて腕を伸ばします。手首の向きは VMC の手の姿勢とモデル読み込み時のボーン軸から求め、描画直前の回転補正を指にも反映します。
 
-**Hand Adjust → Left Hand / Right Hand → X / Y / Z** では、各コントローラのローカル軸に沿って手の目標位置を −10〜＋10 cm 調整できます。ダイヤルの中央が 0 cm です。左右別に保存し、初期値は各 0 cm です。旧設定の共通値は両手に引き継ぎます。Adjust の ON / OFF は左右共通です。手元ではスティックを一度中央に戻してから回し、トリガーで戻ります。VMC 画面ではダイヤルをドラッグして Back で戻ります。調整値は保存され、原点を示す球は移動しません。
+**Hand Adjust → Left Hand / Right Hand → X / Y / Z** では、各コントローラのローカル軸に沿って手の目標位置を −10〜＋10 cm 調整できます。ダイヤルの中央が 0 cm です。左右別に保存し、初期値は各 0 cm です。旧設定の共通値は両手に引き継ぎます。Adjust の ON / OFF は左右共通です。手元ではスティックを一度中央に戻してから回し、トリガーで戻ります。VMC 画面ではダイヤルをドラッグして Back で戻ります。調整値は自動保存されます。
 
 **Expression パネル → Hand Adjust** の **Save JSON** で Adjust の ON / OFF と左右の XYZ 補正値だけを別ファイルに保存できます。**Load JSON** はそのファイルまたは同じ項目を含む VMCReplaceAvatar.json から手の設定だけを読み込み、自動保存します。左右各 3 軸がすべて必要です。範囲外の値や項目の欠落があれば読み込みを中止します。
 
-Hand Adjust を ON に設定しても、VMC のキャリブレーションが完了するまでは WAIT と表示し、腕の補正を停止します。完了後は保存した設定に従います。球と Hand Adjust は SteamVR の Standing 空間の位置を HMD と同じ基準で VMC の表示座標に変換します。VMCSpout の両眼カメラ使用時は HandTrackerRoot とカメラの親を経由し、SelfScale を個別に追加適用しません。追跡中のコントローラ原点には設定にかかわらず アバターレイヤーに直径 5 cm の球（左は水色、右はマゼンタ）を表示します。
+Hand Adjust を ON に設定しても、VMC のキャリブレーションが完了するまでは WAIT と表示し、腕の補正を停止します。完了後は保存した設定に従います。Hand Adjust は SteamVR の Standing 空間の位置を HMD と同じ基準で VMC の表示座標に変換します。VMCSpout の両眼カメラ使用時は HandTrackerRoot とカメラの親を経由し、SelfScale を個別に追加適用しません。
 
 Hand Adjust は腕について Locomotion より優先されます。片手の追跡が外れたときはその側だけ、キャリブレーションや床調整の間は両側とも通常の動作に戻ります。設定は手元と VMC 画面で共通で、次回起動時にも引き継ぎます。
 
-**Setting → Locomotion** はアバターを読み込むたびに OFF で始まります。ON にするとアバターの Locomotion コントローラーが首・頭、両腕、両手の指、両脚を動かします。腰の水平移動から VelocityX・VelocityZ・VelocityMagnitude を計算し、停止中や歩行中のアニメーションはコントローラーの設定に従います。OFF で これらのボーンは VMC の追跡に戻ります。ImitatedDescriptor の External と Overlay に対応し、FX とは別の Locomotion コントローラーが必要です。VMC 向けの External 出力では ON の間だけ Overlay に切り替えます。利用できない場合は N/A と表示します。
+**Setting → Locomotion** はア　バターを読み込むたびに OFF で始まります。ON にするとアバターの Locomotion コントローラーが首・頭、両腕、両手の指、両脚を動かします。腰の水平移動から VelocityX・VelocityZ・VelocityMagnitude を計算し、停止中や歩行中のアニメーションはコントローラーの設定に従います。OFF で これらのボーンは VMC の追跡に戻ります。ImitatedDescriptor の External と Overlay に対応し、FX とは別の Locomotion コントローラーが必要です。VMC 向けの External 出力では ON の間だけ Overlay に切り替えます。利用できない場合は N/A と表示します。
 
 画面下部の Protocol の左にある Expression ボタンで開きます。円形メニューの項目をクリックすると、手元のメニューと同じアバターを操作できます。Radial Puppet は選択したボタンの円周をドラッグし、Two Axis・Four Axis Puppet は中央のパッドをドラッグします。調整が終わったら Back を押してください。
 
@@ -71,9 +69,16 @@ Menu settings の Menu button で、起動ボタンを Y/B（左 Y・右 B、初
 
 ### AvatarChange  
 [Physics Converter](https://github.com/Snow1226/PhysicsConverter)で出力したアバターを読み込みます。  
-VRMのロードをしていなくてもロードできるようになりました。
-内部的にVRM1を生成しています。BlendShapeはある程度は自動割り当てしますが、BlendsShapeProxt Setupから手動設定と保存、読み込みができます。
-BlendShape設定済みのVRMを先にVMC側でロードしておく今までの動作も可能です。
+VMCに通常のVRMがロード済みの場合は、そのVRMを引き続き使用します。未ロードの場合やメモリ内のモデルから別の .avatar に切り替える場合は、選択した .avatar からVRM 1.0を毎回生成します。生成したVRMのファイルや一時ファイルは作成しません。以前の GeneratedVRM フォルダのファイルは削除しません。
+
+#### BlendShapeProxy の関連付け
+
+1. .avatar を読み込み、**BlendShape sync → BlendShapeProxy Setup** を開きます。
+2. **Save JSON** で保存するか、既存のJSONを **Load JSON** で選択します。.avatar とJSONのフルパスの対応が VMCReplaceAvatar.json の `blendShapeJsonByAvatar` に保存されます。
+3. **Apply** で現在の編集内容をすぐに反映します。Apply だけではJSONを更新しません。
+4. 次回同じ .avatar を読み込むと、関連付けたJSONを読み直し、メモリ内で生成するVRM 1.0の表情に反映します。別フォルダの同名アバターには別々の設定を使用できます。
+
+JSONが見つからない場合や、表情名・メッシュ名・シェイプ名が一致しない場合は、ログに警告を出して自動割り当てを使用します。ファイルを移動した場合は再度 **Load JSON** で関連付けてください。
 
 ### Avatar Self Scaling  
 VirtualMotionCaptureはキャリブレーション後に身長に合わせるために、  

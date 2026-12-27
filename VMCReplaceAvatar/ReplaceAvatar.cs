@@ -173,7 +173,6 @@ namespace VMCReplaceAvatar
                 AfterApplyMotion(_vrmModel);
             }
             if (_displayUI) _setup?.Preview();
-            UpdateControllerMarkers(false);
             UpdateCalibrationMirror();
         }
 

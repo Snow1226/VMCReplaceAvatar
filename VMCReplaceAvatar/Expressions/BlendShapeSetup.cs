@@ -68,6 +68,7 @@ namespace VMCReplaceAvatar.Expressions
         private readonly string[][] _groups = { TrackingVrm.Presets.ToArray(), TrackingVrm.PerfectSync.ToArray() };
         private readonly string[] _tabs = { "VRM 1.0", "Perfect Sync" };
         private readonly string _name;
+        private readonly Action<string> _linkJson;
         private readonly List<AvatarExpressionBinding> _draft;
         private string _selected = "aa", _search = "";
         private int _group;
@@ -75,11 +76,12 @@ namespace VMCReplaceAvatar.Expressions
         private bool _preview = true;
         public string Error;
         public bool CloseRequested;
-        public bool SaveRequested;
+        public bool ApplyRequested;
         public List<AvatarExpressionBinding> Snapshot() => _draft.Select(b => b.Copy()).ToList();
 
-        public BlendShapeSetup(GameObject avatar, string name, List<AvatarExpressionBinding> saved)
+        public BlendShapeSetup(GameObject avatar, string name, List<AvatarExpressionBinding> saved, Action<string> linkJson)
         {
+            _linkJson = linkJson;
             _name = name;
             _avatar = avatar;
             var animator = avatar.GetComponent<Animator>();
@@ -270,19 +272,23 @@ namespace VMCReplaceAvatar.Expressions
                 if (path == null) return;
                 if (save)
                 {
+                    if (string.Equals(Path.GetFullPath(path), Path.GetFullPath(ConfigStore.FilePath), StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("Choose a separate preset file.");
                     File.WriteAllText(path, BlendShapePreset.Encode(_name, _draft));
-                    _presetStatus = $"Saved {_draft.Count} bindings to {Path.GetFileName(path)}";
+                    _linkJson(path);
+                    _presetStatus = $"Saved and linked {Path.GetFileName(path)}. Use Apply to update now.";
                 }
                 else
                 {
                     var groups = new HashSet<string>(_groups.SelectMany(g => g));
                     var loaded = BlendShapePreset.Decode(File.ReadAllText(path),
                         (expression, mesh, shape) => groups.Contains(expression) && _lookup.ContainsKey((mesh, shape)));
+                    _linkJson(path);
                     StopPreview();
                     _draft.Clear();
                     _draft.AddRange(loaded);
                     _bindingScroll = Vector2.zero;
-                    _presetStatus = $"Loaded {loaded.Count} bindings. Use Save VRM to apply.";
+                    _presetStatus = $"Linked {loaded.Count} bindings. Use Apply to update now.";
                 }
             }
             catch (Exception ex)
@@ -428,7 +434,7 @@ namespace VMCReplaceAvatar.Expressions
                     GUILayout.EndScrollView();
                 }
             }
-            GUILayout.Label(Error ?? _presetStatus ?? "JSON saves bindings only. Save VRM applies them.");
+            GUILayout.Label(Error ?? _presetStatus ?? "Save or load JSON to link it to this avatar. Apply updates the current model.");
             using (new GUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Auto All", GUILayout.Width(72), GUILayout.Height(30)))
@@ -440,10 +446,10 @@ namespace VMCReplaceAvatar.Expressions
                 GUI.enabled = enabled && !busy && _targets.Count > 0;
                 if (GUILayout.Button("Load JSON", GUILayout.Height(30))) TransferPreset(false);
                 if (GUILayout.Button("Save JSON", GUILayout.Height(30))) TransferPreset(true);
-                if (GUILayout.Button(busy ? "Loading..." : "Save VRM", GUILayout.Width(142), GUILayout.Height(30)))
+                if (GUILayout.Button(busy ? "Loading..." : "Apply", GUILayout.Width(142), GUILayout.Height(30)))
                 {
                     StopPreview();
-                    SaveRequested = true;
+                    ApplyRequested = true;
                 }
             }
             GUI.enabled = enabled;
