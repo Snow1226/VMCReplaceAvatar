@@ -62,8 +62,8 @@ namespace VMCReplaceAvatar
             {
                 if (camera.transform.parent != null && camera.transform.parent.name == "VMCSpoutHMD")
                     _hmdEyeParent = camera.transform.parent;
-                if (_handMenu != null) _handMenu.RefreshMount(beforeRender: true);
                 ApplyHandAdjust(true);
+                if (_handMenu != null) _handMenu.RefreshMount(beforeRender: true);
             }
             if (!showUI && !IsStandardCamera(camera))
             {

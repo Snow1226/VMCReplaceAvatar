@@ -90,14 +90,15 @@ namespace VMCReplaceAvatar.Menus
         private readonly Transform[] hands = new Transform[2];
         private ImitatedDescriptor descriptor;
         private SteamVR2Input input;
-        private readonly Transform[] knuckles = new Transform[2];
+        private readonly Quaternion[] handAlignment = new Quaternion[2];
         private Transform controller;
         private SteamVRControllerPose steamPose => owner.ControllerPoses;
         private Transform mount;
         private float nextControllerLookup;
         private const float TipDistance = 0.08f;
-        // Move the top edge 60 degrees away from the previous 30-degree inward lean.
-        private static readonly Quaternion MenuTilt = Quaternion.AngleAxis(90f, Vector3.right);
+        private const float ThumbClearance = 0.14f;
+        private static readonly Quaternion ControllerTilt = Quaternion.AngleAxis(90f, Vector3.right);
+        private static readonly Quaternion HandTilt = Quaternion.AngleAxis(30f, Vector3.right);
         private int side = -1;
         private Transform panel;
         private Texture2D disk;
@@ -124,8 +125,29 @@ namespace VMCReplaceAvatar.Menus
             descriptor = target;
             hands[0] = animator?.GetBoneTransform(HumanBodyBones.LeftHand);
             hands[1] = animator?.GetBoneTransform(HumanBodyBones.RightHand);
-            knuckles[0] = animator?.GetBoneTransform(HumanBodyBones.LeftMiddleProximal);
-            knuckles[1] = animator?.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+            for (int i = 0; i < hands.Length; i++)
+                handAlignment[i] = HandAlignment(animator, hands[i], i == 0);
+        }
+
+        // Bind once in wrist space so finger gestures cannot rotate the menu.
+        private static Quaternion HandAlignment(Animator animator, Transform hand, bool left)
+        {
+            if (hand == null) return Quaternion.identity;
+            var middle = animator.GetBoneTransform(left ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
+            var index = animator.GetBoneTransform(left ? HumanBodyBones.LeftIndexProximal : HumanBodyBones.RightIndexProximal);
+            var little = animator.GetBoneTransform(left ? HumanBodyBones.LeftLittleProximal : HumanBodyBones.RightLittleProximal);
+            var forward = middle != null ? middle.position - hand.position :
+                index != null && little != null ? (index.position + little.position) * 0.5f - hand.position : Vector3.zero;
+            forward = hand.InverseTransformDirection(forward);
+            if (!ScaleSync.IsFinite(forward) || forward.sqrMagnitude < 1e-8f) return Quaternion.identity;
+            if (index != null && little != null)
+            {
+                var across = hand.InverseTransformDirection(index.position - little.position);
+                var up = Vector3.Cross(across, forward) * (left ? -1f : 1f);
+                if (ScaleSync.IsFinite(up) && up.sqrMagnitude > 1e-12f)
+                    return Quaternion.LookRotation(forward, up);
+            }
+            return Quaternion.FromToRotation(Vector3.forward, forward);
         }
 
         private void Disconnect()
@@ -181,7 +203,7 @@ namespace VMCReplaceAvatar.Menus
             Close();
             if (same) return;
             section = Section.Top;
-            controller = FindController(i);
+            controller = hands[i] == null ? FindController(i) : null;
             if (controller == null && hands[i] == null &&
                 !steamPose.TryRead((i == 0) ^ input.handSwap, false, out _, out _)) return;
             side = i;
@@ -353,7 +375,8 @@ namespace VMCReplaceAvatar.Menus
         internal void RefreshMount(bool beforeRender = false)
         {
             if (side < 0 || mount == null || owner == null) return;
-            if (input != null && owner.TryMenuControllerPose(side == 0, controller, beforeRender,
+            var hand = hands[side];
+            if (hand == null && input != null && owner.TryMenuControllerPose(side == 0, controller, beforeRender,
                 out var position, out var rotation))
             {
                 if (mount.parent != null) mount.SetParent(null, false);
@@ -362,33 +385,26 @@ namespace VMCReplaceAvatar.Menus
                 return;
             }
 
-            // Tracking loss: keep the fixed tip offset on the VMC controller or hand.
-            var anchor = controller != null ? controller : hands[side];
+            // Keep Load Avatar accessible on the controller before a model is loaded.
+            var anchor = hand != null ? hand : controller;
             if (anchor == null) return;
             var scale = anchor.lossyScale;
             if (!ScaleSync.IsUsable(scale) || !ScaleSync.IsFinite(anchor.position)) return;
             if (mount.parent != anchor) mount.SetParent(anchor, false);
 
-            var origin = owner.MenuAnchorPosition(anchor.position, controller != null);
+            var origin = owner.MenuAnchorPosition(anchor.position, hand == null);
             if (!ScaleSync.IsFinite(origin)) return;
             mount.localPosition = origin.Equals(anchor.position)
                 ? Vector3.zero : anchor.InverseTransformPoint(origin);
             mount.localScale = new Vector3(1f / scale.x, 1f / scale.y, 1f / scale.z);
 
-            var alignment = Quaternion.identity;
-            if (controller == null && knuckles[side] != null)
-            {
-                var direction = anchor.InverseTransformDirection(knuckles[side].position - anchor.position);
-                if (ScaleSync.IsFinite(direction) && direction.sqrMagnitude > 0.000001f)
-                    alignment = Quaternion.FromToRotation(Vector3.forward, direction);
-            }
-            mount.localRotation = alignment;
+            mount.localRotation = hand != null ? handAlignment[side] : Quaternion.identity;
         }
 
         private void LateUpdate()
         {
             if (side < 0) return;
-            if (controller == null && Time.unscaledTime >= nextControllerLookup)
+            if (hands[side] == null && controller == null && Time.unscaledTime >= nextControllerLookup)
                 controller = FindController(side);
             if ((controller == null && hands[side] == null &&
                 (input == null || !steamPose.TryRead((side == 0) ^ input.handSwap, false, out _, out _))) ||
@@ -582,8 +598,13 @@ namespace VMCReplaceAvatar.Menus
             root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             panel = root.transform;
             panel.SetParent(mount, false);
-            panel.localPosition = Vector3.forward * TipDistance;
-            panel.localRotation = MenuTilt;
+            // Mirror the thumb axis so both menus read upright in a thumbs-up grip.
+            bool onHand = hands[side] != null;
+            float thumbSign = side == 0 ? 1f : -1f;
+            panel.localPosition = new Vector3(onHand ? thumbSign * ThumbClearance : 0f, 0f, TipDistance);
+            panel.localRotation = onHand
+                ? Quaternion.AngleAxis(-90f * thumbSign, Vector3.forward) * HandTilt
+                : ControllerTilt;
             panel.localScale = Vector3.one * (0.00032f * owner.HandMenuScale);
             var background = Graphic<RawImage>(Vector2.zero, 640, 640);
             background.texture = disk;
