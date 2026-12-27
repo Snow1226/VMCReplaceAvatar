@@ -29,6 +29,16 @@ Avatar Changeボタンを押して、事前にVRC用Projectから出力したア
 ### Expression パネル
 VMC 画面の円形メニューは **Expression / Setting** の2項目から始まります。手元のメニューでは Calibration と Load Avatar も使えます。Back で前の階層に戻ります。
 
+**Setting → Hand Adjust → Adjust** は初期状態では OFF です。ON にすると、SteamVR で追跡できる側の上腕・前腕の角度転写を止め、左右それぞれの指の付け根（親指を含む近位ボーンの平均位置）がコントローラの原点に届くように腕を曲げます。付け根ボーンがない場合は手首を使います。手首のひねりの 50% を前腕、25% を上腕の軸回転に反映します。肘は VRM の曲げ方向を参考にし、届かないときは骨の長さを変えずに目標に向けて腕を伸ばします。手首の向きは VMC の手の姿勢とモデル読み込み時のボーン軸から求め、描画直前の回転補正を指にも反映します。
+
+**Hand Adjust → Left Hand / Right Hand → X / Y / Z** では、各コントローラのローカル軸に沿って手の目標位置を −10〜＋10 cm 調整できます。ダイヤルの中央が 0 cm です。左右別に保存し、初期値は各 0 cm です。旧設定の共通値は両手に引き継ぎます。Adjust の ON / OFF は左右共通です。手元ではスティックを一度中央に戻してから回し、トリガーで戻ります。VMC 画面ではダイヤルをドラッグして Back で戻ります。調整値は保存され、原点を示す球は移動しません。
+
+**Expression パネル → Hand Adjust** の **Save JSON** で Adjust の ON / OFF と左右の XYZ 補正値だけを別ファイルに保存できます。**Load JSON** はそのファイルまたは同じ項目を含む VMCReplaceAvatar.json から手の設定だけを読み込み、自動保存します。左右各 3 軸がすべて必要です。範囲外の値や項目の欠落があれば読み込みを中止します。
+
+Hand Adjust を ON に設定しても、VMC のキャリブレーションが完了するまでは WAIT と表示し、腕の補正を停止します。完了後は保存した設定に従います。球と Hand Adjust は SteamVR の Standing 空間の位置を HMD と同じ基準で VMC の表示座標に変換します。VMCSpout の両眼カメラ使用時は HandTrackerRoot とカメラの親を経由し、SelfScale を個別に追加適用しません。追跡中のコントローラ原点には設定にかかわらず アバターレイヤーに直径 5 cm の球（左は水色、右はマゼンタ）を表示します。
+
+Hand Adjust は腕について Locomotion より優先されます。片手の追跡が外れたときはその側だけ、キャリブレーションや床調整の間は両側とも通常の動作に戻ります。設定は手元と VMC 画面で共通で、次回起動時にも引き継ぎます。
+
 **Setting → Locomotion** はアバターを読み込むたびに OFF で始まります。ON にするとアバターの Locomotion コントローラーが首・頭、両腕、両手の指、両脚を動かします。腰の水平移動から VelocityX・VelocityZ・VelocityMagnitude を計算し、停止中や歩行中のアニメーションはコントローラーの設定に従います。OFF で これらのボーンは VMC の追跡に戻ります。ImitatedDescriptor の External と Overlay に対応し、FX とは別の Locomotion コントローラーが必要です。VMC 向けの External 出力では ON の間だけ Overlay に切り替えます。利用できない場合は N/A と表示します。
 
 画面下部の Protocol の左にある Expression ボタンで開きます。円形メニューの項目をクリックすると、手元のメニューと同じアバターを操作できます。Radial Puppet は選択したボタンの円周をドラッグし、Two Axis・Four Axis Puppet は中央のパッドをドラッグします。調整が終わったら Back を押してください。
@@ -78,7 +88,10 @@ VirtualMotionCapture内に床を表示します。SpoutCameraには映りませ�
   
 ### Blendshape Sync Mesh  
 チェックを入れたVRMアバターにあるMeshのシェイプキーを、ロードしたVRCアバターで同期します。
-基本的には顔メッシュ（Body）にチェックをいれて使用します。  
+基本的には顔メッシュ（Body）にチェックをいれて使用します。
+
+**Prioritize face sync over Descriptor** は初期状態で ON です。同期対象の顔メッシュでは、Descriptor のアニメーション評価後に VRM と同名の BlendShape を再設定します。OFF にすると従来の Update で同期します。設定は全アバター共通で VMCReplaceAvatar.json に保存されます。
+
 "Ignore Sync if initial value"にチェックを入れると読み込んだアバターのBlendShapeが0でないものは同期しなくなります。  
 （顔や目の形変更等のBlendshape想定）  
 VRM出力時に不要なシェイプを削除している場合は不要なはずです。  

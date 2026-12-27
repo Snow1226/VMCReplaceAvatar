@@ -1,9 +1,11 @@
 ﻿using System.Collections.Generic;
 using UnityEngine;
 using VMCReplaceAvatar.Configuration;
+using VMCReplaceAvatar.Tracking;
 
 namespace VMCReplaceAvatar.Expressions
 {
+    [DefaultExecutionOrder(10000)]
     public class BlendShapeSync : MonoBehaviour
     {
         public Renderer sourceRenderer;
@@ -28,8 +30,20 @@ namespace VMCReplaceAvatar.Expressions
         private Mesh _sourceMesh, _targetMesh;
         private int[] _targetIndices;
         private int _targetCount;
+        private bool _face;
 
         private void Update()
+        {
+            ApplyWeights(false);
+        }
+
+        private void LateUpdate()
+        {
+            // Animator and ImitatedDescriptor have evaluated their expression curves.
+            if (ParentClass != null && ParentClass.PrioritizeFaceSync) ApplyWeights(true);
+        }
+
+        private void ApplyWeights(bool late)
         {
             if (sourceRenderer == null || meshSetting == null || _initialShapes == null || _target == null) return;
             var source = sourceRenderer as SkinnedMeshRenderer;
@@ -46,11 +60,22 @@ namespace VMCReplaceAvatar.Expressions
                 _sourceMesh = from;
                 _targetMesh = to;
                 _targetCount = to.blendShapeCount;
+                _face = ParentClass != null && ParentClass.UsesTrackingFaceMeshes;
+                if (!_face)
+                {
+                    var animator = _target.GetComponentInParent<Animator>();
+                    var head = animator != null && animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : null;
+                    var names = new string[_targetCount];
+                    for (int i = 0; i < names.Length; i++) names[i] = to.GetBlendShapeName(i);
+                    _face = TrackingVrm.IsFaceMesh(_target, head, names) ||
+                        TrackingVrm.AutoBindings(_target.name, names).Count > 0;
+                }
                 _targetIndices = new int[count];
                 for (int i = 0; i < count; i++)
                     _targetIndices[i] = to.GetBlendShapeIndex(from.GetBlendShapeName(i));
             }
 
+            if (late != (_face && ParentClass != null && ParentClass.PrioritizeFaceSync)) return;
             var initial = _initialShapes.initialBlendShapes;
             for (int i = 0; i < count; i++)
             {

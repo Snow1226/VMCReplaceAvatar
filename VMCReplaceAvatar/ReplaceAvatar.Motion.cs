@@ -51,6 +51,7 @@ namespace VMCReplaceAvatar
 
         private void BindLocomotion(ImitatedDescriptor descriptor)
         {
+            _leftArm = _rightArm = null;
             _locomotionConstraints.Clear();
             _motionDescriptor = descriptor;
             _locomotionController = descriptor != null ? descriptor.locomotion : null;
@@ -103,6 +104,8 @@ namespace VMCReplaceAvatar
 
         private void SetLocomotionBoneTracking(bool tracked)
         {
+            _leftArm?.SetTracking(tracked);
+            _rightArm?.SetTracking(tracked);
             foreach (var constraint in _locomotionConstraints)
                 if (constraint != null && constraint.enabled != tracked) constraint.enabled = tracked;
         }
@@ -150,6 +153,9 @@ namespace VMCReplaceAvatar
         }
 
         private Array _boneArray = Enum.GetValues(typeof(HumanBodyBones));
+
+        internal bool PrioritizeFaceSync => _config.PrioritizeFaceBlendShapeSync && _motionDescriptor != null;
+        internal bool UsesTrackingFaceMeshes { get; private set; }
 
         private void SetBlendshapeSync()
         {
@@ -267,14 +273,15 @@ namespace VMCReplaceAvatar
                             }
 
                             var boneConstraint = avatarBone.gameObject.GetComponent<BoneConstraint>();
-                            if (boneConstraint != null && !(LocomotionPlaying && IsLocomotionBone((HumanBodyBones)bone)))
+                            if (boneConstraint != null && ArmFor((HumanBodyBones)bone)?.Active != true &&
+                                !(LocomotionPlaying && IsLocomotionBone((HumanBodyBones)bone)))
                             {
                                 var worldDelta = boneConstraint.sourceTransform.transform.rotation * Quaternion.Inverse(boneConstraint.sourceTransform.initialRotation);
                                 avatarBone.rotation = worldDelta * boneConstraint.worldRotationAtRest;
                             }
                         }
                     }
-
+                    ApplyHandAdjust(false);
                 }
             }
         }

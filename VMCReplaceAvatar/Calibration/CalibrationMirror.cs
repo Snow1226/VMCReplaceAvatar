@@ -66,10 +66,7 @@ namespace VMCReplaceAvatar.Calibration
             camera.farClipPlane = 5f;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.1f, 0.14f, 0.19f);
-            int mask = 0;
-            foreach (var renderer in model.GetComponentsInChildren<Renderer>(true))
-                mask |= 1 << renderer.gameObject.layer;
-            camera.cullingMask = mask & ~(1 << layer);
+            camera.cullingMask = ~0;
         }
 
         internal void Render()

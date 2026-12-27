@@ -112,6 +112,10 @@ namespace VMCReplaceAvatar
 
         private void OnDisable()
         {
+            if (_leftMarker != null) Destroy(_leftMarker);
+            if (_rightMarker != null) Destroy(_rightMarker);
+            _leftMarker = _rightMarker = null;
+            ReleaseArms();
             FlushMenuSettings();
             DetachCalibrationCheck();
             Camera.onPreCull -= ApplyCameraLayers;
@@ -482,6 +486,13 @@ namespace VMCReplaceAvatar
                 using (new GUILayout.VerticalScope(GUI.skin.box))
                 {
                     GUILayout.Label("BlendShape sync", _heading);
+                    bool preferSync = GUILayout.Toggle(_config.PrioritizeFaceBlendShapeSync,
+                        "Prioritize face sync over Descriptor");
+                    if (preferSync != _config.PrioritizeFaceBlendShapeSync)
+                    {
+                        _config.PrioritizeFaceBlendShapeSync = preferSync;
+                        ConfigStore.Save(_config);
+                    }
                     if (_canEditExpressions && _avatarModel != null && !_generatingVrm &&
                         GUILayout.Button("BlendShapeProxy Setup", GUILayout.Height(28)))
                     {

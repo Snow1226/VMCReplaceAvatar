@@ -2,7 +2,7 @@ using UnityEngine;
 using VMCReplaceAvatar.Configuration;
 using VMCReplaceAvatar.Menus;
 using Control = ImitatedExpressionsMenu.Control;
-using Section = VMCReplaceAvatar.Menus.ExpressionNavigation.Section;
+using static VMCReplaceAvatar.Menus.ExpressionNavigation;
 
 namespace VMCReplaceAvatar
 {
@@ -84,6 +84,14 @@ namespace VMCReplaceAvatar
             DrawExpressionWheel(descriptor, rect);
             GUILayout.Label(WheelHint(descriptor), _value);
 
+            GUILayout.Label("Hand Adjust", _heading);
+            using (new GUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Save JSON")) TransferHandPreset(true);
+                if (GUILayout.Button("Load JSON")) TransferHandPreset(false);
+            }
+            if (!string.IsNullOrEmpty(_handPresetStatus)) GUILayout.Label(_handPresetStatus, _value);
+
             GUILayout.Space(8);
             GUILayout.Label("Menu settings", _heading);
             bool useXA = HandMenuUseXA;
@@ -159,7 +167,7 @@ namespace VMCReplaceAvatar
         private string WheelHint(ImitatedDescriptor descriptor)
         {
             if (_wheelSection == Section.Expression && descriptor == null) return "No Expression menu on this avatar.";
-            if (_wheelSection == Section.MenuSize) return "Drag around the dial. Back to finish.";
+            if (IsSettingsDial(_wheelSection)) return "Drag around the dial. Back to finish.";
             if (descriptor == null || descriptor.ActivePuppet == null) return "Click a control to select it.";
             return descriptor.ActivePuppet.AxisCount == 1 ? "Drag around the dial. Back to finish."
                 : "Drag the center pad. Back to finish.";
@@ -171,8 +179,9 @@ namespace VMCReplaceAvatar
             {
                 case Section.Top: return PanelLabels;
                 case Section.Setting:
-                case Section.MenuSize: return new[] { "Menu Size", _handMenu.ConfirmationLabel, LocomotionLabel };
-                default: return System.Array.Empty<string>();
+                case Section.MenuSize: return new[] { "Menu Size", _handMenu.ConfirmationLabel, LocomotionLabel, "Hand Adjust" };
+                default: return _wheelSection == Section.HandAdjust || IsHandPage(_wheelSection) || IsOffset(_wheelSection)
+                    ? HandAdjustLabels(_wheelSection) : System.Array.Empty<string>();
             }
         }
 
@@ -180,7 +189,9 @@ namespace VMCReplaceAvatar
         {
             if (index < 0)
             {
-                if (_wheelSection == Section.MenuSize) _wheelSection = Section.Setting;
+                if (IsOffset(_wheelSection)) _wheelSection = IsLeftPage(_wheelSection) ? Section.LeftHand : Section.RightHand;
+                else if (IsHandPage(_wheelSection)) _wheelSection = Section.HandAdjust;
+                else if (_wheelSection == Section.MenuSize || _wheelSection == Section.HandAdjust) _wheelSection = Section.Setting;
                 else if (descriptor != null && descriptor.Back()) _handMenu.RefreshExpressionPage();
                 else _wheelSection = Section.Top;
                 return;
@@ -196,7 +207,15 @@ namespace VMCReplaceAvatar
                 case Section.Setting:
                     if (index == 0) _wheelSection = Section.MenuSize;
                     else if (index == 1) ToggleHandConfirmation();
-                    else ToggleLocomotion();
+                    else if (index == 2) ToggleLocomotion();
+                    else _wheelSection = Section.HandAdjust;
+                    break;
+                case Section.HandAdjust:
+                    _wheelSection = SelectHandAdjust(index);
+                    break;
+                case Section.LeftHand:
+                case Section.RightHand:
+                    _wheelSection = HandAxes(_wheelSection)[index];
                     break;
             }
         }
@@ -211,7 +230,7 @@ namespace VMCReplaceAvatar
                 };
             var menu = descriptor?.CurrentMenu;
             var puppet = descriptor?.ActivePuppet;
-            bool sizing = _wheelSection == Section.MenuSize;
+            bool sizing = IsSettingsDial(_wheelSection);
             var labels = WheelLabels();
             var ev = Event.current;
             int id = GUIUtility.GetControlID(FocusType.Passive, rect);
@@ -230,21 +249,23 @@ namespace VMCReplaceAvatar
                 var pos = center + WheelDirection((float)i / count) * (size * 0.344f);
                 var control = i < first || menu == null ? null : menu.controls[i - first];
                 bool hover = (ev.mousePosition - pos).sqrMagnitude <= diameter * diameter / 4;
-                bool selected = sizing ? i == first : puppet != null && control == puppet;
+                bool selected = sizing ? i == first + DialSlot(_wheelSection) : puppet != null && control == puppet;
                 string title = i < first ? "Back" : menu == null ? labels[i - first] : control?.name;
                 if (hover && (i < first || (puppet == null && !sizing) || selected))
                     hit = i;
-                Circle(pos, diameter, _handMenu.SlotColor(control, (hover && hit == i) || selected));
+                bool adjusted = _wheelSection == Section.HandAdjust && i == first && HandAdjustEnabled;
+                Circle(pos, diameter, adjusted && !hover ? new Color(0.02f, 0.55f, 0.4f) :
+                    _handMenu.SlotColor(control, (hover && hit == i) || selected));
                 if (selected && !multiAxis)
                 {
                     pad = pos;
-                    float value = sizing ? MenuSizeDial : Mathf.Clamp01(descriptor.GetParameter(puppet.subParameters[0]?.name));
+                    float value = sizing ? ReadDial(_wheelSection) : Mathf.Clamp01(descriptor.GetParameter(puppet.subParameters[0]?.name));
                     Circle(pos, diameter - 8, new Color(0.06f, 0.11f, 0.17f));
                     if (ev.type == EventType.Repaint)
                         for (int tick = 0; tick < 60 * value; tick++)
                             Circle(pos + WheelDirection(tick / 60f) * radius, 5, new Color(0.02f, 0.68f, 0.56f));
                     Circle(pos + WheelDirection(value) * radius, 7, Color.white);
-                    GUI.Label(Centered(pos, diameter - 8, 22), (sizing ? HandMenuScale : value).ToString("P0"), _wheelText);
+                    GUI.Label(Centered(pos, diameter - 8, 22), DialText(_wheelSection, value), _wheelText);
                     continue;
                 }
                 bool icon = control?.icon != null;
@@ -286,7 +307,7 @@ namespace VMCReplaceAvatar
                     GUIUtility.hotControl = id;
                     _wheelCapture = id;
                     _dragPuppet = puppet;
-                    _dragValue = sizing ? MenuSizeDial : descriptor.GetParameter(puppet.subParameters[0]?.name);
+                    _dragValue = sizing ? ReadDial(_wheelSection) : descriptor.GetParameter(puppet.subParameters[0]?.name);
                     _dragAngle = DialAngle(ev.mousePosition - pad);
                 }
                 ev.Use();
@@ -306,7 +327,7 @@ namespace VMCReplaceAvatar
                     float angle = DialAngle(delta);
                     _dragValue = Mathf.Clamp01(_dragValue + Mathf.DeltaAngle(_dragAngle, angle) / 360);
                     _dragAngle = angle;
-                    if (sizing) MenuSizeDial = _dragValue;
+                    if (sizing) WriteDial(_wheelSection, _dragValue);
                     else _handMenu.SetPanelPuppet(new Vector2(_dragValue, 0));
                 }
                 ev.Use();

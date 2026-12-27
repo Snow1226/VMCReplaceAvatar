@@ -58,6 +58,14 @@ namespace VMCReplaceAvatar
         private void ApplyCameraLayers(Camera camera)
         {
             bool showUI = IsHmdSpout(camera);
+            if (showUI)
+            {
+                if (camera.transform.parent != null && camera.transform.parent.name == "VMCSpoutHMD")
+                    _hmdEyeParent = camera.transform.parent;
+                if (_handMenu != null) _handMenu.RefreshMount(beforeRender: true);
+                UpdateControllerMarkers(true);
+                ApplyHandAdjust(true);
+            }
             if (!showUI && !IsStandardCamera(camera))
             {
                 // Additional display cameras can bypass CameraManager during calibration.

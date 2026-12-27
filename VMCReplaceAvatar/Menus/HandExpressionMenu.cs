@@ -9,7 +9,18 @@ namespace VMCReplaceAvatar.Menus
 {
     internal static class ExpressionNavigation
     {
-        internal enum Section { Top, Expression, Calibration, LoadAvatar, Setting, MenuSize }
+        internal enum Section { Top, Expression, Calibration, LoadAvatar, Setting, MenuSize, HandAdjust,
+            LeftHand, RightHand, LeftX, LeftY, LeftZ, RightX, RightY, RightZ }
+        internal static readonly Section[] HandSections = { Section.HandAdjust, Section.LeftHand, Section.RightHand };
+        internal static readonly Section[] LeftAxes = { Section.LeftX, Section.LeftY, Section.LeftZ };
+        internal static readonly Section[] RightAxes = { Section.RightX, Section.RightY, Section.RightZ };
+        internal static bool IsOffset(Section section) => section >= Section.LeftX && section <= Section.RightZ;
+        internal static bool IsHandPage(Section section) => section == Section.LeftHand || section == Section.RightHand;
+        internal static bool IsLeftPage(Section section) => section == Section.LeftHand ||
+            (section >= Section.LeftX && section <= Section.LeftZ);
+        internal static Section[] HandAxes(Section section) => IsLeftPage(section) ? LeftAxes : RightAxes;
+        internal static bool IsSettingsDial(Section section) => section == Section.MenuSize || IsOffset(section);
+        internal static int DialSlot(Section section) => section == Section.MenuSize ? 0 : System.Array.IndexOf(HandAxes(section), section);
         internal static readonly Section[] TopSections =
             { Section.Expression, Section.Calibration, Section.LoadAvatar, Section.Setting };
         internal static readonly string[] TopLabels = { "Expression", "Calibration", "Load Avatar", "Setting" };
@@ -34,6 +45,12 @@ namespace VMCReplaceAvatar.Menus
         internal ImitatedDescriptor Expressions => HasExpressions ? descriptor : null;
         internal bool ShowingExpressions => side >= 0 && section == Section.Expression;
 
+        internal void RefreshHandAdjustPage()
+        {
+            if (side >= 0 && (section == Section.HandAdjust || IsHandPage(section) || IsOffset(section)))
+                DrawPage();
+        }
+
         internal void RefreshExpressionPage()
         {
             if (ShowingExpressions && HasExpressions) DrawPage();
@@ -46,6 +63,7 @@ namespace VMCReplaceAvatar.Menus
         }
         internal string ConfirmationLabel => owner.HandMenuConfirmOnTilt ? "Confirm\nFull tilt" : "Confirm\nTrigger";
         private Text locomotionLabel;
+        private Text handAdjustLabel;
         private Text confirmLabel;
         private Section section;
         private ReplaceAvatar owner;
@@ -74,6 +92,9 @@ namespace VMCReplaceAvatar.Menus
         private SteamVR2Input input;
         private readonly Transform[] knuckles = new Transform[2];
         private Transform controller;
+        private SteamVRControllerPose steamPose => owner.ControllerPoses;
+        private Transform mount;
+        private float nextControllerLookup;
         private const float TipDistance = 0.08f;
         // Move the top edge 60 degrees away from the previous 30-degree inward lean.
         private static readonly Quaternion MenuTilt = Quaternion.AngleAxis(90f, Vector3.right);
@@ -160,19 +181,26 @@ namespace VMCReplaceAvatar.Menus
             Close();
             if (same) return;
             section = Section.Top;
-            controller = null;
+            controller = FindController(i);
+            if (controller == null && hands[i] == null &&
+                !steamPose.TryRead((i == 0) ^ input.handSwap, false, out _, out _)) return;
+            side = i;
+            DrawPage();
+        }
+
+        private Transform FindController(int i)
+        {
+            nextControllerLookup = Time.unscaledTime + 0.25f;
             var vr = OpenVRTrackerManager.Instance;
             var points = TrackingPointManager.Instance;
-            if (vr != null && points != null)
+            if (vr != null && points != null && input != null)
             {
                 vr.GetControllerSerial(out var left, out var right);
                 var serial = ((i == 0) ^ input.handSwap) ? left : right;
                 if (!string.IsNullOrEmpty(serial) && points.TryGetTrackingPoint(serial, out var point))
-                    controller = point.TargetTransform;
+                    return point.TargetTransform;
             }
-            if (controller == null && hands[i] == null) return;
-            side = i;
-            DrawPage();
+            return null;
         }
 
         internal void CancelMenuPresses() => pressed[0] = pressed[1] = -1f;
@@ -221,7 +249,15 @@ namespace VMCReplaceAvatar.Menus
                 case Section.Setting:
                     if (index == 0) section = Section.MenuSize;
                     else if (index == 1) owner.ToggleHandConfirmation();
-                    else owner.ToggleLocomotion();
+                    else if (index == 2) owner.ToggleLocomotion();
+                    else section = Section.HandAdjust;
+                    break;
+                case Section.HandAdjust:
+                    section = owner.SelectHandAdjust(index);
+                    break;
+                case Section.LeftHand:
+                case Section.RightHand:
+                    section = HandAxes(section)[index];
                     break;
                 case Section.Calibration:
                     Close();
@@ -268,7 +304,11 @@ namespace VMCReplaceAvatar.Menus
         private void Back()
         {
             if (section == Section.Top) { Close(); return; }
-            if (section == Section.MenuSize)
+            if (IsOffset(section))
+                section = IsLeftPage(section) ? Section.LeftHand : Section.RightHand;
+            else if (IsHandPage(section))
+                section = Section.HandAdjust;
+            else if (section == Section.MenuSize || section == Section.HandAdjust)
                 section = Section.Setting;
             else if (section == Section.LoadAvatar && historyStart > 0)
                 historyStart -= PageSize;
@@ -281,6 +321,7 @@ namespace VMCReplaceAvatar.Menus
         {
             if (side >= 0 && section == Section.Expression && descriptor != null) descriptor.CloseMenu();
             side = -1;
+            controller = null;
             ClearPanel();
         }
 
@@ -289,10 +330,14 @@ namespace VMCReplaceAvatar.Menus
             if (owner != null) owner.FlushMenuSettings();
             confirmLabel = null;
             locomotionLabel = null;
+            handAdjustLabel = null;
             stickDot = null;
-            if (panel == null) return;
-            panel.gameObject.SetActive(false);
-            Destroy(panel.gameObject);
+            if (mount != null)
+            {
+                mount.gameObject.SetActive(false);
+                Destroy(mount.gameObject);
+                mount = null;
+            }
             panel = null;
         }
 
@@ -305,57 +350,86 @@ namespace VMCReplaceAvatar.Menus
             return (Mathf.RoundToInt(turns * slots.Length) + slots.Length) % slots.Length;
         }
 
+        internal void RefreshMount(bool beforeRender = false)
+        {
+            if (side < 0 || mount == null || owner == null) return;
+            if (input != null && owner.TryMenuControllerPose(side == 0, controller, beforeRender,
+                out var position, out var rotation))
+            {
+                if (mount.parent != null) mount.SetParent(null, false);
+                mount.localScale = Vector3.one;
+                mount.SetPositionAndRotation(position, rotation);
+                return;
+            }
+
+            // Tracking loss: keep the fixed tip offset on the VMC controller or hand.
+            var anchor = controller != null ? controller : hands[side];
+            if (anchor == null) return;
+            var scale = anchor.lossyScale;
+            if (!ScaleSync.IsUsable(scale) || !ScaleSync.IsFinite(anchor.position)) return;
+            if (mount.parent != anchor) mount.SetParent(anchor, false);
+
+            var origin = owner.MenuAnchorPosition(anchor.position, controller != null);
+            if (!ScaleSync.IsFinite(origin)) return;
+            mount.localPosition = origin.Equals(anchor.position)
+                ? Vector3.zero : anchor.InverseTransformPoint(origin);
+            mount.localScale = new Vector3(1f / scale.x, 1f / scale.y, 1f / scale.z);
+
+            var alignment = Quaternion.identity;
+            if (controller == null && knuckles[side] != null)
+            {
+                var direction = anchor.InverseTransformDirection(knuckles[side].position - anchor.position);
+                if (ScaleSync.IsFinite(direction) && direction.sqrMagnitude > 0.000001f)
+                    alignment = Quaternion.FromToRotation(Vector3.forward, direction);
+            }
+            mount.localRotation = alignment;
+        }
+
         private void LateUpdate()
         {
             if (side < 0) return;
-            if ((controller == null && hands[side] == null) || (section == Section.Expression && !HasExpressions))
+            if (controller == null && Time.unscaledTime >= nextControllerLookup)
+                controller = FindController(side);
+            if ((controller == null && hands[side] == null &&
+                (input == null || !steamPose.TryRead((side == 0) ^ input.handSwap, false, out _, out _))) ||
+                (section == Section.Expression && !HasExpressions))
             {
                 Close();
                 return;
             }
-            if (section == Section.Expression &&
-                (descriptor.CurrentMenu != page || editing != (descriptor.ActivePuppet != null)))
+            if (panel == null || (section == Section.Expression &&
+                (descriptor.CurrentMenu != page || editing != (descriptor.ActivePuppet != null))))
             {
                 DrawPage();
                 if (side < 0) return;
             }
 
-            var anchor = controller != null ? controller : hands[side];
-            var rotation = anchor.rotation;
-            if (controller == null && knuckles[side] != null)
-            {
-                var direction = knuckles[side].position - anchor.position;
-                if (direction.sqrMagnitude > 0.000001f)
-                    rotation = Quaternion.FromToRotation(anchor.forward, direction) * rotation;
-            }
-            var origin = owner.MenuAnchorPosition(anchor.position, controller != null);
-            var tip = origin + rotation * Vector3.forward * TipDistance;
-            if (!ScaleSync.IsFinite(tip)) return;
-            panel.SetPositionAndRotation(tip, rotation * MenuTilt);
+            RefreshMount();
             if (stickDot != null)
                 stickDot.rectTransform.anchoredPosition = StickPosition * StickTravel;
             panel.localScale = Vector3.one * (0.00032f * owner.HandMenuScale);
             if (confirmLabel != null)
                 confirmLabel.text = ConfirmationLabel;
             if (locomotionLabel != null) locomotionLabel.text = owner.LocomotionLabel;
+            if (handAdjustLabel != null) handAdjustLabel.text = owner.HandAdjustLabel;
 
             if (editing)
             {
                 var axis = axes[side];
                 // Ignore the direction used to enter the puppet until the stick returns.
                 if (axis.sqrMagnitude < 0.04f) armed = true;
-                bool sizing = section == Section.MenuSize;
+                bool sizing = IsSettingsDial(section);
                 bool radial = sizing || descriptor.ActivePuppet.AxisCount == 1;
                 if (radial)
                 {
-                    if (sizing) puppetValue.x = owner.MenuSizeDial;
+                    if (sizing) puppetValue.x = owner.ReadDial(section);
                     if (armed)
                     {
                         float value = dial.Update(puppetValue.x, axis.x, axis.y);
                         if (value != puppetValue.x)
                         {
                             puppetValue.x = value;
-                            if (sizing) owner.MenuSizeDial = value;
+                            if (sizing) owner.WriteDial(section, value);
                             else descriptor.SetPuppet(puppetValue);
                         }
                     }
@@ -363,7 +437,7 @@ namespace VMCReplaceAvatar.Menus
                     float angle = puppetValue.x * 2 * Mathf.PI;
                     cursor.rectTransform.anchoredPosition = dialFill.rectTransform.anchoredPosition
                         + new Vector2(Mathf.Sin(angle), Mathf.Cos(angle)) * dialRadius;
-                    dialPercent.text = (sizing ? owner.HandMenuScale : puppetValue.x).ToString("P0");
+                    dialPercent.text = owner.DialText(section, puppetValue.x);
                     UpdateSlotColors(-1);
                 }
                 else
@@ -391,7 +465,8 @@ namespace VMCReplaceAvatar.Menus
             {
                 var control = i < firstControl || page == null ? null : page.controls[i - firstControl];
                 bool fullTilt = confirmLabel != null && i == firstControl + 1 && owner.HandMenuConfirmOnTilt;
-                slots[i].color = fullTilt && i != index ? new Color(0.02f, 0.55f, 0.4f) : SlotColor(control, i == index);
+                bool adjusted = handAdjustLabel != null && i == firstControl && owner.HandAdjustEnabled;
+                slots[i].color = (fullTilt || adjusted) && i != index ? new Color(0.02f, 0.55f, 0.4f) : SlotColor(control, i == index);
             }
         }
 
@@ -473,8 +548,7 @@ namespace VMCReplaceAvatar.Menus
             var inner = Graphic<RawImage>(pos, innerSize, innerSize);
             inner.texture = disk;
             inner.color = new Color(0.035f, 0.065f, 0.12f);
-            float displayValue = section == Section.MenuSize ? owner.HandMenuScale : puppetValue.x;
-            dialPercent = Label(pos, displayValue.ToString("P0"), innerSize - 8, 44);
+            dialPercent = Label(pos, owner.DialText(section, puppetValue.x), innerSize - 8, 44);
             cursor = Graphic<RawImage>(pos + Vector2.up * dialRadius, 16, 16);
             cursor.texture = disk;
             cursor.color = Color.white;
@@ -500,17 +574,23 @@ namespace VMCReplaceAvatar.Menus
             ClearPanel();
             CircleTexture();
             if (font == null) font = Font.CreateDynamicFontFromOSFont("Meiryo", 30);
+            mount = new GameObject("Hand menu mount").transform;
+            mount.gameObject.layer = layer;
+            RefreshMount();
             var root = new GameObject("Expressions", typeof(RectTransform), typeof(Canvas));
             root.layer = layer;
             root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
             panel = root.transform;
+            panel.SetParent(mount, false);
+            panel.localPosition = Vector3.forward * TipDistance;
+            panel.localRotation = MenuTilt;
             panel.localScale = Vector3.one * (0.00032f * owner.HandMenuScale);
             var background = Graphic<RawImage>(Vector2.zero, 640, 640);
             background.texture = disk;
             background.color = new Color(0.035f, 0.065f, 0.12f, 0.94f);
             center = Label(Vector2.zero, "", 210, 110);
             page = section == Section.Expression ? descriptor.CurrentMenu : null;
-            editing = section == Section.MenuSize || (page != null && descriptor.ActivePuppet != null);
+            editing = IsSettingsDial(section) || (page != null && descriptor.ActivePuppet != null);
             firstControl = section == Section.Top ? 0 : 1;
             switch (section)
             {
@@ -519,7 +599,18 @@ namespace VMCReplaceAvatar.Menus
                     break;
                 case Section.Setting:
                 case Section.MenuSize:
-                    labels = new[] { "Menu Size", ConfirmationLabel, owner.LocomotionLabel };
+                    labels = new[] { "Menu Size", ConfirmationLabel, owner.LocomotionLabel, "Hand Adjust" };
+                    break;
+                case Section.HandAdjust:
+                case Section.LeftHand:
+                case Section.RightHand:
+                case Section.LeftX:
+                case Section.LeftY:
+                case Section.LeftZ:
+                case Section.RightX:
+                case Section.RightY:
+                case Section.RightZ:
+                    labels = owner.HandAdjustLabels(section);
                     break;
                 case Section.Calibration:
                     labels = CalibrationLabels;
@@ -532,11 +623,11 @@ namespace VMCReplaceAvatar.Menus
                     break;
             }
             int dialSlot = -1;
-            if (section == Section.MenuSize)
+            if (IsSettingsDial(section))
             {
                 armed = false;
-                puppetValue = new Vector2(owner.MenuSizeDial, 0);
-                dialSlot = firstControl;
+                puppetValue = new Vector2(owner.ReadDial(section), 0);
+                dialSlot = firstControl + DialSlot(section);
             }
             else if (editing)
             {
@@ -594,6 +685,8 @@ namespace VMCReplaceAvatar.Menus
                     confirmLabel = label;
                 if ((section == Section.Setting || section == Section.MenuSize) && i == firstControl + 2)
                     locomotionLabel = label;
+                if (section == Section.HandAdjust && i == firstControl)
+                    handAdjustLabel = label;
             }
         }
     }

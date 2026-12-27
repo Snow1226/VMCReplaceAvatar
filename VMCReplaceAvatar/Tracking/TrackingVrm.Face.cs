@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using UniVRM10;
@@ -127,6 +127,24 @@ namespace VMCReplaceAvatar.Tracking
             return result;
         }
 
+        internal static bool IsFaceMesh(SkinnedMeshRenderer source, Transform head, string[] names)
+        {
+            string label = source.name + " " + source.sharedMesh.name;
+            bool face = label.IndexOf("face", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                label.IndexOf("head", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                label.Contains("顔") || (source.name.Equals("Body", StringComparison.OrdinalIgnoreCase) &&
+                head != null && source.bones.Contains(head));
+            for (int i = 0; i < names.Length; i++)
+            {
+                var name = names[i];
+                if (name.StartsWith("vrc.v_", StringComparison.OrdinalIgnoreCase) ||
+                    name.IndexOf("blink", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.IndexOf("viseme", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    name.Contains("まばたき") || name.Contains("笑い")) face = true;
+            }
+            return face;
+        }
+
         private static Dictionary<string, List<MorphTargetBinding>> AddFaces(GameObject avatar, GameObject root,
             Dictionary<Transform, Transform> copies, Material material, List<Object> temporary, Logger log,
             Dictionary<string, string[]> shapeNames, List<AvatarExpressionBinding> setup)
@@ -139,23 +157,10 @@ namespace VMCReplaceAvatar.Tracking
                 var mesh = source.sharedMesh;
                 if (mesh == null || mesh.blendShapeCount == 0) continue;
                 var names = new string[mesh.blendShapeCount];
-                string label = source.name + " " + mesh.name;
-                bool face = label.IndexOf("face", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    label.IndexOf("head", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    label.Contains("顔") || (source.name.Equals("Body", StringComparison.OrdinalIgnoreCase) &&
-                    source.bones.Contains(head));
-                for (int i = 0; i < mesh.blendShapeCount; i++)
-                {
-                    var name = mesh.GetBlendShapeName(i);
-                    names[i] = name;
-                    if (name.StartsWith("vrc.v_", StringComparison.OrdinalIgnoreCase) ||
-                        name.IndexOf("blink", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        name.IndexOf("viseme", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                        name.Contains("まばたき") || name.Contains("笑い")) face = true;
-                }
+                for (int i = 0; i < names.Length; i++) names[i] = mesh.GetBlendShapeName(i);
                 var selected = setup == null ? AutoBindings(source.name, names) :
                     setup.Where(b => b.mesh == source.name).ToList();
-                if (!face && selected.Count == 0) continue;
+                if (selected.Count == 0 && !IsFaceMesh(source, head, names)) continue;
 
                 var node = new GameObject(source.name).transform;
                 node.SetParent(root.transform, false);

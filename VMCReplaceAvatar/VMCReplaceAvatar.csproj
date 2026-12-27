@@ -93,6 +93,10 @@
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="UnityEngine.IMGUIModule">
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\UnityEngine.IMGUIModule.dll</HintPath>
       <Private>False</Private>
@@ -103,6 +107,10 @@
     </Reference>
     <Reference Include="VMCMod">
       <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\VMCMod.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="SteamVR">
+      <HintPath>$(VMCDirectory)\VirtualMotionCapture_Data\Managed\SteamVR.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Unity.XR.OpenVR">
@@ -131,6 +139,8 @@
     <Compile Include="Calibration\CalibrationMirror.cs" />
     <Compile Include="Configuration\Config.cs" />
     <Compile Include="Configuration\ConfigStore.cs" />
+    <Compile Include="Configuration\JsonFileDialog.cs" />
+    <Compile Include="Configuration\HandAdjustPreset.cs" />
     <Compile Include="Expressions\BlendShapeData.cs" />
     <Compile Include="Expressions\BlendShapeSetup.cs" />
     <Compile Include="Expressions\BlendShapeSync.cs" />
@@ -140,7 +150,9 @@
     <Compile Include="Logger.cs" />
     <Compile Include="Menus\HandExpressionMenu.cs" />
     <Compile Include="Menus\RadialDial.cs" />
+    <Compile Include="Menus\SteamVRControllerPose.cs" />
     <Compile Include="Menus\TiltConfirmation.cs" />
+    <Compile Include="Motion\ArmIK.cs" />
     <Compile Include="Motion\BoneConstraint.cs" />
     <Compile Include="Motion\InitialTransform.cs" />
     <Compile Include="Motion\PositionConstraintScaleSync.cs" />
@@ -159,6 +171,7 @@
     <Compile Include="ReplaceAvatar.cs" />
     <Compile Include="ReplaceAvatar.Expression.cs" />
     <Compile Include="ReplaceAvatar.Floor.cs" />
+    <Compile Include="ReplaceAvatar.HandAdjust.cs" />
     <Compile Include="ReplaceAvatar.Interface.cs" />
     <Compile Include="ReplaceAvatar.Loading.cs" />
     <Compile Include="ReplaceAvatar.Models.cs" />

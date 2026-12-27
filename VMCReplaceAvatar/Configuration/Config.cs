@@ -3,12 +3,25 @@ using System.Collections.Generic;
 
 namespace VMCReplaceAvatar.Configuration
 {
+    public sealed class HandOffset
+    {
+        public float X, Y, Z;
+    }
+
     [JsonObject(MemberSerialization.OptIn)]
     public class Config
     {
         [JsonProperty] public bool DisplayUIatStartup = true;
+        [JsonProperty] public bool PrioritizeFaceBlendShapeSync = true;
         [JsonProperty] public bool HandMenuUseXA = false;
         [JsonProperty] public bool HandMenuConfirmOnTilt = true;
+        [JsonProperty] public bool HandAdjust = false;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public HandOffset LeftHandOffsetCm = new HandOffset();
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public HandOffset RightHandOffsetCm = new HandOffset();
+        // Read old shared offsets without writing the legacy keys back to disk.
+        [JsonProperty] private float HandOffsetXcm { set => LeftHandOffsetCm.X = RightHandOffsetCm.X = value; }
+        [JsonProperty] private float HandOffsetYcm { set => LeftHandOffsetCm.Y = RightHandOffsetCm.Y = value; }
+        [JsonProperty] private float HandOffsetZcm { set => LeftHandOffsetCm.Z = RightHandOffsetCm.Z = value; }
         [JsonProperty] public float HandMenuScale = 1f;
         [JsonProperty] public float HandMenuHoldSeconds = 0.5f;
         [JsonProperty] public bool avatarSelfScaling = false;

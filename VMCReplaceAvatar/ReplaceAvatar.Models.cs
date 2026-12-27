@@ -31,6 +31,7 @@ namespace VMCReplaceAvatar
             _loadedAvatarPath = null;
             _canEditExpressions = false;
             _ownsTrackingVrm = false;
+            UsesTrackingFaceMeshes = false;
             string loadedPath = VMC.Settings.Current.VRMPath;
             bool restoreAvatar = !string.IsNullOrEmpty(_startupVrmPath) &&
                 string.Equals(loadedPath, _startupVrmPath, StringComparison.OrdinalIgnoreCase);
@@ -105,6 +106,7 @@ namespace VMCReplaceAvatar
             bool trackingVrm = generatedNow || (!string.IsNullOrEmpty(loadedPath) &&
                 string.Equals(Path.GetDirectoryName(loadedPath), TrackingVrm.DirectoryPath, StringComparison.OrdinalIgnoreCase));
             _ownsTrackingVrm = generatedNow || (restoreAvatar && trackingVrm);
+            UsesTrackingFaceMeshes = trackingVrm;
             if (trackingVrm)
             {
                 // Keep the weight-only triangles hidden even without a display avatar.

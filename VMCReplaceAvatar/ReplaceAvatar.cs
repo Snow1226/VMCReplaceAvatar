@@ -14,7 +14,7 @@ namespace VMCReplaceAvatar
 {
     [VMCPlugin(
     Name: "VMC Replace Avatar",
-    Version: "0.7.0",
+    Version: "0.8.0",
     Author: "snow",
     Description: "VRMを別のアバターモデルで置き換えるMod",
     AuthorURL: "https://twitter.com/snow_mil",
@@ -173,6 +173,7 @@ namespace VMCReplaceAvatar
                 AfterApplyMotion(_vrmModel);
             }
             if (_displayUI) _setup?.Preview();
+            UpdateControllerMarkers(false);
             UpdateCalibrationMirror();
         }
 

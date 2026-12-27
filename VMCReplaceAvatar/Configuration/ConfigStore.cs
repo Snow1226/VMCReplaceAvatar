@@ -6,7 +6,7 @@ namespace VMCReplaceAvatar.Configuration
 {
     internal static class ConfigStore
     {
-        private static readonly string FilePath = Path.Combine(
+        internal static readonly string FilePath = Path.Combine(
             Path.GetDirectoryName(typeof(ConfigStore).Assembly.Location), "VMCReplaceAvatar.json");
 
         internal static Config Load()

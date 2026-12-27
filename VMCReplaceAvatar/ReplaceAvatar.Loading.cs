@@ -291,6 +291,9 @@ namespace VMCReplaceAvatar
 
                     if (avatarAnimator != null && poseAnimator != null)
                     {
+                        var source = _vrmModel.GetComponent<Animator>();
+                        _leftArm = new ArmIK(avatarAnimator, source, true);
+                        _rightArm = new ArmIK(avatarAnimator, source, false);
                         // 一旦同期用VRMを初期ポーズに戻す
                         var rootInitial = _vrmPose.GetComponent<InitialTransform>();
                         if (rootInitial != null)
@@ -337,11 +340,14 @@ namespace VMCReplaceAvatar
                                         rot.AddSource(new UnityEngine.Animations.ConstraintSource() { sourceTransform = poseBone, weight = 1 });
 
                                         rot.rotationAtRest = avatarBone.localEulerAngles;
-                                        rot.rotationOffset = (Quaternion.Inverse(poseBone.rotation) * avatarBone.rotation).eulerAngles;
+                                        var offset = Quaternion.Inverse(poseBone.rotation) * avatarBone.rotation;
+                                        rot.rotationOffset = offset.eulerAngles;
                                         rot.locked = true;
                                         rot.constraintActive = true;
                                         rot.enabled = true;
-                                        if (IsLocomotionBone((HumanBodyBones)bone)) _locomotionConstraints.Add(rot);
+                                        var arm = ArmFor((HumanBodyBones)bone);
+                                        if (arm != null) arm.AddConstraint(rot, poseBone, offset);
+                                        else if (IsLocomotionBone((HumanBodyBones)bone)) _locomotionConstraints.Add(rot);
 
                                         //_loadedAvatarIsDebugMode = true;
                                     }
