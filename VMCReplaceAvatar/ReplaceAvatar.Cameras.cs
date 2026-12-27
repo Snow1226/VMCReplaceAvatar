@@ -9,6 +9,7 @@ namespace VMCReplaceAvatar
         private const int UIMask = 1 << UILayer;
         private readonly Dictionary<Camera, int> _originalUIBits = new Dictionary<Camera, int>();
         private float _nextFrustumLog;
+        private int _handRenderFrame = -1;
 
         private void RecordFrustumError(string message, string stackTrace, LogType type)
         {
@@ -62,7 +63,12 @@ namespace VMCReplaceAvatar
             {
                 if (camera.transform.parent != null && camera.transform.parent.name == "VMCSpoutHMD")
                     _hmdEyeParent = camera.transform.parent;
-                ApplyHandAdjust(true);
+                // Solve once for the stereo pair, after the HMD rig has been positioned.
+                if (_handRenderFrame != Time.frameCount)
+                {
+                    _handRenderFrame = Time.frameCount;
+                    ApplyHandAdjust(true);
+                }
                 if (_handMenu != null) _handMenu.RefreshMount(beforeRender: true);
             }
             if (!showUI && !IsStandardCamera(camera))
