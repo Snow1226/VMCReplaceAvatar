@@ -112,6 +112,7 @@ namespace VMCReplaceAvatar
 
         private void OnDisable()
         {
+            _gestures.Release();
             if (_leftMarker != null) Destroy(_leftMarker);
             if (_rightMarker != null) Destroy(_rightMarker);
             _leftMarker = _rightMarker = null;
@@ -487,7 +488,7 @@ namespace VMCReplaceAvatar
                 {
                     GUILayout.Label("BlendShape sync", _heading);
                     bool preferSync = GUILayout.Toggle(_config.PrioritizeFaceBlendShapeSync,
-                        "Prioritize face sync over Descriptor");
+                        "Use Face Sync");
                     if (preferSync != _config.PrioritizeFaceBlendShapeSync)
                     {
                         _config.PrioritizeFaceBlendShapeSync = preferSync;

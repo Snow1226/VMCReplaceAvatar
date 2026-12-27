@@ -13,6 +13,7 @@ namespace VMCReplaceAvatar.Configuration
     {
         [JsonProperty] public bool DisplayUIatStartup = true;
         [JsonProperty] public bool PrioritizeFaceBlendShapeSync = true;
+        [JsonProperty] public bool ControllerGestures = true;
         [JsonProperty] public bool HandMenuUseXA = false;
         [JsonProperty] public bool HandMenuConfirmOnTilt = true;
         [JsonProperty] public bool HandAdjust = false;

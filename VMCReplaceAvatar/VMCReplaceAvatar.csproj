@@ -153,6 +153,7 @@
     <Compile Include="Menus\SteamVRControllerPose.cs" />
     <Compile Include="Menus\TiltConfirmation.cs" />
     <Compile Include="Motion\ArmIK.cs" />
+    <Compile Include="Motion\ControllerGestures.cs" />
     <Compile Include="Motion\BoneConstraint.cs" />
     <Compile Include="Motion\InitialTransform.cs" />
     <Compile Include="Motion\PositionConstraintScaleSync.cs" />

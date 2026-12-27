@@ -83,6 +83,13 @@ namespace VMCReplaceAvatar
             var rect = GUILayoutUtility.GetRect(size, size, GUILayout.ExpandWidth(false));
             DrawExpressionWheel(descriptor, rect);
             GUILayout.Label(WheelHint(descriptor), _value);
+            bool gestures = GUILayout.Toggle(_config.ControllerGestures, "Controller gestures");
+            if (gestures != _config.ControllerGestures)
+            {
+                _config.ControllerGestures = gestures;
+                if (!gestures) _gestures.Release();
+                ConfigStore.Save(_config);
+            }
 
             GUILayout.Label("Hand Adjust", _heading);
             using (new GUILayout.HorizontalScope())

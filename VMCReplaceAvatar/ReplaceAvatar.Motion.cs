@@ -12,6 +12,7 @@ namespace VMCReplaceAvatar
     {
         private readonly List<RotationConstraint> _locomotionConstraints = new List<RotationConstraint>();
         private ImitatedDescriptor _motionDescriptor;
+        private readonly ControllerGestures _gestures = new ControllerGestures();
         private RuntimeAnimatorController _locomotionController;
         private ImitatedDescriptor.FxMode _exportedFxMode;
         private bool _locomotionEnabled;
@@ -51,6 +52,7 @@ namespace VMCReplaceAvatar
 
         private void BindLocomotion(ImitatedDescriptor descriptor)
         {
+            _gestures.Release();
             _leftArm = _rightArm = null;
             _locomotionConstraints.Clear();
             _motionDescriptor = descriptor;

@@ -179,6 +179,7 @@ namespace VMCReplaceAvatar
 
         private void Update()
         {
+            if (_config.ControllerGestures) _gestures.Update(_motionDescriptor);
             if (_menuSaveAt.HasValue && Time.unscaledTime >= _menuSaveAt.Value) FlushMenuSettings();
             AttachCalibrationCheck();
             RecoverInvalidTrackerScale();

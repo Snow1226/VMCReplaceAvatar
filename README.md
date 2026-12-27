@@ -29,6 +29,14 @@ Avatar Changeボタンを押して、事前にVRC用Projectから出力したア
 ### Expression パネル
 VMC 画面の円形メニューは **Expression / Setting** の2項目から始まります。手元のメニューでは Calibration と Load Avatar も使えます。Back で前の階層に戻ります。
 
+**Expression パネル → Controller gestures** は初期状態で ON です。VMC の SteamVR 入力と左右入れ替え設定を使い、ImitatedDescriptor に GestureLeft / GestureRight（0〜7）と GestureLeftWeight / GestureRightWeight（トリガーの引き量 0〜1）を送ります。Hand Adjust やキャリブレーションとは独立して動作します。切断時はその手を Neutral に戻します。
+
+- Quest / Touch 系はグリップ、トリガー接触・引き量、スティックやボタンへの親指の接触で判定します。[VRChat の操作表](https://docs.vrchat.com/docs/touch)に基づきます。
+- Index など指の実測値がある場合は 5 本の指の曲げ具合を優先します。
+- VIVE Wand 用の独自割り当てはグリップで Fist、パッド上で Open、左上で Victory、右上で Rock、左で Point、右で Gun、下で ThumbsUp です。中央・非接触は Neutral、トリガーを引くと Point です。
+
+SteamVR のバインドと、[Gesture パラメータ](https://creators.vrchat.com/avatars/animator-parameters/)を使用するアバター側のアニメーションが必要です。表情に反映したい場合、同期対象の顔は Use Face Sync を OFF にしてください。
+
 **Setting → Hand Adjust → Adjust** は初期状態では OFF です。ON にすると、SteamVR で追跡できる側の上腕・前腕の角度転写を止め、左右それぞれの指の付け根（親指を含む近位ボーンの平均位置）がコントローラの原点に届くように腕を曲げます。付け根ボーンがない場合は手首を使います。手首のひねりの 50% を前腕、25% を上腕の軸回転に反映します。肘は VRM の曲げ方向を参考にし、届かないときは骨の長さを変えずに目標に向けて腕を伸ばします。手首の向きは VMC の手の姿勢とモデル読み込み時のボーン軸から求め、描画直前の回転補正を指にも反映します。
 
 **Hand Adjust → Left Hand / Right Hand → X / Y / Z** では、各コントローラのローカル軸に沿って手の目標位置を −10〜＋10 cm 調整できます。ダイヤルの中央が 0 cm です。左右別に保存し、初期値は各 0 cm です。旧設定の共通値は両手に引き継ぎます。Adjust の ON / OFF は左右共通です。手元ではスティックを一度中央に戻してから回し、トリガーで戻ります。VMC 画面ではダイヤルをドラッグして Back で戻ります。調整値は保存され、原点を示す球は移動しません。
@@ -90,7 +98,7 @@ VirtualMotionCapture内に床を表示します。SpoutCameraには映りませ�
 チェックを入れたVRMアバターにあるMeshのシェイプキーを、ロードしたVRCアバターで同期します。
 基本的には顔メッシュ（Body）にチェックをいれて使用します。
 
-**Prioritize face sync over Descriptor** は初期状態で ON です。同期対象の顔メッシュでは、Descriptor のアニメーション評価後に VRM と同名の BlendShape を再設定します。OFF にすると従来の Update で同期します。設定は全アバター共通で VMCReplaceAvatar.json に保存されます。
+**Use Face Sync** は初期状態で ON です。同期対象の顔メッシュでは、Descriptor のアニメーション評価後に VRM と同名の BlendShape を再設定します。OFF にすると従来の Update で同期します。設定は全アバター共通で VMCReplaceAvatar.json に保存されます。
 
 "Ignore Sync if initial value"にチェックを入れると読み込んだアバターのBlendShapeが0でないものは同期しなくなります。  
 （顔や目の形変更等のBlendshape想定）  
