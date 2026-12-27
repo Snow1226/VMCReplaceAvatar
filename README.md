@@ -98,7 +98,9 @@ VirtualMotionCapture内に床を表示します。SpoutCameraには映りませ�
 チェックを入れたVRMアバターにあるMeshのシェイプキーを、ロードしたVRCアバターで同期します。
 基本的には顔メッシュ（Body）にチェックをいれて使用します。
 
-**Use Face Sync** は初期状態で ON です。同期対象の顔メッシュでは、Descriptor のアニメーション評価後に VRM と同名の BlendShape を再設定します。OFF にすると従来の Update で同期します。設定は全アバター共通で VMCReplaceAvatar.json に保存されます。
+**Use Face Sync** は初期状態で ON です。
+ON ：VMC側で制御されます。フェイストラッキングやVMC側のショートカットによる表情制御はこちらを使用します。  
+OFF：Animator側で制御されます。VRC同様のハンドサインやExpressionMenu側から表情を変える場合はこちらを使用します。  
 
 "Ignore Sync if initial value"にチェックを入れると読み込んだアバターのBlendShapeが0でないものは同期しなくなります。  
 （顔や目の形変更等のBlendshape想定）  
