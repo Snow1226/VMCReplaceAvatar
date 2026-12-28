@@ -19,6 +19,8 @@ namespace VMCReplaceAvatar.Configuration
         [JsonProperty] public bool HandAdjust = false;
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public HandOffset LeftHandOffsetCm = new HandOffset();
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public HandOffset RightHandOffsetCm = new HandOffset();
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public HandOffset LeftHandRotationDeg = new HandOffset();
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public HandOffset RightHandRotationDeg = new HandOffset();
         // Read old shared offsets without writing the legacy keys back to disk.
         [JsonProperty] private float HandOffsetXcm { set => LeftHandOffsetCm.X = RightHandOffsetCm.X = value; }
         [JsonProperty] private float HandOffsetYcm { set => LeftHandOffsetCm.Y = RightHandOffsetCm.Y = value; }

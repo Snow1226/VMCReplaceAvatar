@@ -227,13 +227,14 @@ namespace VMCReplaceAvatar
                         _vrmPose.transform.localPosition = root.initialPosition;
                         _vrmPose.transform.localRotation = root.initialRotation;
                     }
-                    _avatarModel = prepared != null ? prepared :
-                        Instantiate(avatar, _vrmPose.transform.localPosition, _vrmPose.transform.localRotation);
+                    _avatarModel = prepared != null ? prepared : Instantiate(avatar, Vector3.zero, Quaternion.identity);
                     _loadedAvatarPath = avatarPath;
-                    if (prepared != null) _avatarModel.SetActive(true);
+                    // Both the prepared and direct paths bind from the same initial root pose.
+                    _avatarModel.transform.SetParent(_rootObject.transform, false);
+                    _avatarModel.transform.localPosition = _vrmPose.transform.localPosition;
+                    _avatarModel.transform.localRotation = _vrmPose.transform.localRotation;
                     _avatarModel.transform.localScale = _vrmPose.transform.localScale;
-
-                    _avatarModel.transform.SetParent(_rootObject.transform);
+                    if (prepared != null) _avatarModel.SetActive(true);
 
                     _avatarRootConstraintScaleSync = _avatarModel.AddComponent<PositionConstraintScaleSync>();
                     _avatarRootConstraintScaleSync.TargetConstraintObject = _vrmPose;

@@ -140,7 +140,6 @@
     <Compile Include="Configuration\Config.cs" />
     <Compile Include="Configuration\ConfigStore.cs" />
     <Compile Include="Configuration\JsonFileDialog.cs" />
-    <Compile Include="Configuration\HandAdjustPreset.cs" />
     <Compile Include="Expressions\BlendShapeData.cs" />
     <Compile Include="Expressions\BlendShapeSetup.cs" />
     <Compile Include="Expressions\BlendShapeSync.cs" />

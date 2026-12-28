@@ -35,11 +35,15 @@ VMC 画面の円形メニューは **Expression / Setting** の2項目から始�
 
 SteamVR のバインドと、[Gesture パラメータ](https://creators.vrchat.com/avatars/animator-parameters/)を使用するアバター側のアニメーションが必要です。表情に反映したい場合、同期対象の顔は Use Face Sync を OFF にしてください。
 
-**Setting → Hand Adjust → Adjust** は初期状態では OFF です。ON にすると、SteamVR で追跡できる側の上腕・前腕の角度転写を止め、左右それぞれの指の付け根（親指を含む近位ボーンの平均位置）がコントローラの原点に届くように腕を曲げます。付け根ボーンがない場合は手首を使います。手首のひねりの 50% を前腕、25% を上腕の軸回転に反映します。肘は VRM の曲げ方向を参考にし、届かないときは骨の長さを変えずに目標に向けて腕を伸ばします。手首の向きは VMC の手の姿勢とモデル読み込み時のボーン軸から求め、描画直前の回転補正を指にも反映します。
+**Setting → Hand Adjust → Adjust** は初期状態では OFF です。ON にすると、SteamVR で追跡できる側の上腕・前腕の角度転写を止め、左右それぞれの指の付け根（親指を含む近位ボーンの平均位置）がコントローラの原点に届くように腕を曲げます。付け根ボーンがない場合は手首を使います。手首のひねりの 50% を前腕、25% を上腕の軸回転に反映します。肘は VRM の曲げ方向を参考にし、届かないときは骨の長さを変えずに目標に向けて腕を伸ばします。手首の向きは外部 VRM の有無にかかわらず、SteamVR の回転と .avatar の初期姿勢、Rotation 補正から求めます。コントローラの前方を中指の付け根方向、上方を親指側に合わせます。指は VRM の手首に対する相対的な動きを反映します。
 
-**Hand Adjust → Left Hand / Right Hand → X / Y / Z** では、各コントローラのローカル軸に沿って手の目標位置を −10〜＋10 cm 調整できます。ダイヤルの中央が 0 cm です。左右別に保存し、初期値は各 0 cm です。旧設定の共通値は両手に引き継ぎます。Adjust の ON / OFF は左右共通です。手元ではスティックを一度中央に戻してから回し、トリガーで戻ります。VMC 画面ではダイヤルをドラッグして Back で戻ります。調整値は自動保存されます。
+**Hand Adjust → Left Hand / Right Hand → X / Y / Z** では、各コントローラのローカル軸に沿って手の目標位置を −20〜＋20 cm 調整できます。ダイヤルの中央が 0 cm です。左右別に保存し、初期値は各 0 cm です。旧設定の共通値は両手に引き継ぎます。Adjust の ON / OFF は左右共通です。手元ではスティックを一度中央に戻してから回し、トリガーで戻ります。VMC 画面ではドラッグで調整後、ダイヤルを左クリックするか Back を押して確定します。調整値は自動保存されます。
 
-**Expression パネル → Hand Adjust** の **Save JSON** で Adjust の ON / OFF と左右の XYZ 補正値だけを別ファイルに保存できます。**Load JSON** はそのファイルまたは同じ項目を含む VMCReplaceAvatar.json から手の設定だけを読み込み、自動保存します。左右各 3 軸がすべて必要です。範囲外の値や項目の欠落があれば読み込みを中止します。
+**Hand Adjust → Debug** を ON にすると、位置・回転補正前のコントローラ原点に直径 5 cm の球を表示します。左は水色、右はマゼンタです。Adjust の状態とは独立し、起動時は OFF です。
+
+**Hand Adjust → Left Hand / Right Hand → Rotation → X / Y / Z** では、コントローラのローカル軸を基準に手の向きを −180°〜＋180° 調整できます。中央は 0° です。指の付け根の目標位置は変えず、手首と指を一緒に回します。
+
+Adjust の ON / OFF と左右の位置・回転の XYZ 補正値は VMCReplaceAvatar.json に自動保存され、次回起動時に復元されます。Debug は保存されません。
 
 Hand Adjust を ON に設定しても、VMC のキャリブレーションが完了するまでは WAIT と表示し、腕の補正を停止します。完了後は保存した設定に従います。Hand Adjust は SteamVR の Standing 空間の位置を HMD と同じ基準で VMC の表示座標に変換します。VMCSpout の両眼カメラ使用時は HandTrackerRoot とカメラの親を経由し、SelfScale を個別に追加適用しません。
 
@@ -47,7 +51,7 @@ Hand Adjust は腕について Locomotion より優先されます。片手の�
 
 **Setting → Locomotion** はア　バターを読み込むたびに OFF で始まります。ON にするとアバターの Locomotion コントローラーが首・頭、両腕、両手の指、両脚を動かします。腰の水平移動から VelocityX・VelocityZ・VelocityMagnitude を計算し、停止中や歩行中のアニメーションはコントローラーの設定に従います。OFF で これらのボーンは VMC の追跡に戻ります。ImitatedDescriptor の External と Overlay に対応し、FX とは別の Locomotion コントローラーが必要です。VMC 向けの External 出力では ON の間だけ Overlay に切り替えます。利用できない場合は N/A と表示します。
 
-画面下部の Protocol の左にある Expression ボタンで開きます。円形メニューの項目をクリックすると、手元のメニューと同じアバターを操作できます。Radial Puppet は選択したボタンの円周をドラッグし、Two Axis・Four Axis Puppet は中央のパッドをドラッグします。調整が終わったら Back を押してください。
+画面下部の Protocol の左にある Expression ボタンで開きます。円形メニューの項目をクリックすると、手元のメニューと同じアバターを操作できます。Radial Puppet は選択したボタンの円周をドラッグし、ダイヤルの左クリックまたは Back で確定します。Two Axis・Four Axis Puppet は中央のパッドをドラッグします。調整が終わったら Back を押してください。
 
 Menu settings の Menu button で、起動ボタンを Y/B（左 Y・右 B、初期設定）と X/A（左 X・右 A）から選べます。Confirm で手元の円形メニュー全体の決定方法を切り替えます。起動ボタン、決定方法、Menu Size（サイズ）、Hold time（長押し時間）は VMCReplaceAvatar.json に自動保存され、次回起動時に復元されます。
 

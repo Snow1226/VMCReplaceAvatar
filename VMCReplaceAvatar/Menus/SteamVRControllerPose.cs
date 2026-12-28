@@ -65,7 +65,7 @@ namespace VMCReplaceAvatar.Menus
             }
             else if (!beforeRender && updateFrame != frame)
             {
-                // ArmIK needs an unpredicted baseline for the calibrated wrist delta.
+                // Keep simulation updates separate from the stereo render prediction.
                 system.GetDeviceToAbsoluteTrackingPose(space, 0f, updatePoses);
                 updateFrame = frame;
             }

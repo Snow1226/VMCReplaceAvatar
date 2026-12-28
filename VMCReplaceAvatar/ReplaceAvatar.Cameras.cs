@@ -68,6 +68,7 @@ namespace VMCReplaceAvatar
                 {
                     _handRenderFrame = Time.frameCount;
                     ApplyHandAdjust(true);
+                    UpdateHandDebug(true);
                 }
                 if (_handMenu != null) _handMenu.RefreshMount(beforeRender: true);
             }

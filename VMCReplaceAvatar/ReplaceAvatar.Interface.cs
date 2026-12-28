@@ -113,6 +113,7 @@ namespace VMCReplaceAvatar
         private void OnDisable()
         {
             _gestures.Release();
+            ClearHandDebug();
             ReleaseArms();
             FlushMenuSettings();
             DetachCalibrationCheck();

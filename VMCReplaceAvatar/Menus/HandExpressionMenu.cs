@@ -10,15 +10,31 @@ namespace VMCReplaceAvatar.Menus
     internal static class ExpressionNavigation
     {
         internal enum Section { Top, Expression, Calibration, LoadAvatar, Setting, MenuSize, HandAdjust,
-            LeftHand, RightHand, LeftX, LeftY, LeftZ, RightX, RightY, RightZ }
+            LeftHand, RightHand, LeftX, LeftY, LeftZ, RightX, RightY, RightZ,
+            LeftRotation, RightRotation, LeftRX, LeftRY, LeftRZ, RightRX, RightRY, RightRZ }
         internal static readonly Section[] HandSections = { Section.HandAdjust, Section.LeftHand, Section.RightHand };
-        internal static readonly Section[] LeftAxes = { Section.LeftX, Section.LeftY, Section.LeftZ };
-        internal static readonly Section[] RightAxes = { Section.RightX, Section.RightY, Section.RightZ };
-        internal static bool IsOffset(Section section) => section >= Section.LeftX && section <= Section.RightZ;
-        internal static bool IsHandPage(Section section) => section == Section.LeftHand || section == Section.RightHand;
+        internal static readonly Section[] LeftAxes = { Section.LeftX, Section.LeftY, Section.LeftZ, Section.LeftRotation };
+        internal static readonly Section[] RightAxes = { Section.RightX, Section.RightY, Section.RightZ, Section.RightRotation };
+        private static readonly Section[] LeftAngles = { Section.LeftRX, Section.LeftRY, Section.LeftRZ };
+        private static readonly Section[] RightAngles = { Section.RightRX, Section.RightRY, Section.RightRZ };
+        internal static bool IsRotation(Section section) => section >= Section.LeftRotation && section <= Section.RightRZ;
+        internal static bool IsOffset(Section section) => (section >= Section.LeftX && section <= Section.RightZ) ||
+            (section >= Section.LeftRX && section <= Section.RightRZ);
+        internal static bool IsHandPage(Section section) => section == Section.LeftHand || section == Section.RightHand ||
+            section == Section.LeftRotation || section == Section.RightRotation;
         internal static bool IsLeftPage(Section section) => section == Section.LeftHand ||
-            (section >= Section.LeftX && section <= Section.LeftZ);
-        internal static Section[] HandAxes(Section section) => IsLeftPage(section) ? LeftAxes : RightAxes;
+            (section >= Section.LeftX && section <= Section.LeftZ) || section == Section.LeftRotation ||
+            (section >= Section.LeftRX && section <= Section.LeftRZ);
+        internal static Section[] HandAxes(Section section) => IsRotation(section)
+            ? (IsLeftPage(section) ? LeftAngles : RightAngles) : (IsLeftPage(section) ? LeftAxes : RightAxes);
+        internal static Section HandParent(Section section)
+        {
+            if (IsRotation(section) && IsOffset(section))
+                return IsLeftPage(section) ? Section.LeftRotation : Section.RightRotation;
+            if (IsRotation(section) || IsOffset(section))
+                return IsLeftPage(section) ? Section.LeftHand : Section.RightHand;
+            return Section.HandAdjust;
+        }
         internal static bool IsSettingsDial(Section section) => section == Section.MenuSize || IsOffset(section);
         internal static int DialSlot(Section section) => section == Section.MenuSize ? 0 : System.Array.IndexOf(HandAxes(section), section);
         internal static readonly Section[] TopSections =
@@ -39,17 +55,93 @@ namespace VMCReplaceAvatar.Menus
         }
     }
 
+    internal readonly struct ExpressionPage
+    {
+        internal const int Step = 7;
+        internal const string More = "More…";
+        internal readonly int Start, Count;
+        internal readonly bool HasMore;
+
+        internal ExpressionPage(int total, int start)
+        {
+            Start = total > 9 && start < total ? start : 0;
+            int remaining = total - Start;
+            HasMore = total > 9 && remaining > Step + 1;
+            Count = HasMore ? Step + 1 : remaining;
+        }
+
+        internal bool IsMore(int slot) => HasMore && slot == Step;
+        internal ImitatedExpressionsMenu.Control Control(ImitatedExpressionsMenu menu, int slot) =>
+            menu == null || slot < 0 || slot >= Count || IsMore(slot) ? null : menu.controls[Start + slot];
+    }
+
     internal sealed class HandExpressionMenu : MonoBehaviour
     {
+        // Keep the parent page when opening a submenu or a puppet from More.
+        private readonly System.Collections.Generic.Dictionary<ImitatedExpressionsMenu, int> pageStarts =
+            new System.Collections.Generic.Dictionary<ImitatedExpressionsMenu, int>();
+        private ExpressionPage drawnPage;
+
+        internal ExpressionPage PageFor(ImitatedExpressionsMenu menu)
+        {
+            if (menu == null) return default;
+            pageStarts.TryGetValue(menu, out int start);
+            return new ExpressionPage(menu.controls.Count, start);
+        }
+
+        internal bool ActivateExpression(int slot)
+        {
+            if (!HasExpressions || descriptor.ActivePuppet != null) return false;
+            var menu = descriptor.CurrentMenu;
+            var view = PageFor(menu);
+            if (slot < 0 || slot >= view.Count) return false;
+            if (view.IsMore(slot))
+            {
+                pageStarts[menu] = view.Start + ExpressionPage.Step;
+                return true;
+            }
+
+            int index = view.Start + slot;
+            var controls = menu.controls;
+            bool activated;
+            if (index < ImitatedExpressionsMenu.MaxControls)
+                activated = descriptor.Activate(index);
+            else
+            {
+                // Activate only accepts indices 0..7. Present the original control
+                // by reference for this synchronous call, preserving the parent menu.
+                menu.controls = controls.GetRange(index, 1);
+                try { activated = descriptor.Activate(0); }
+                finally { menu.controls = controls; }
+            }
+            if (activated)
+            {
+                activatedIndex = index;
+                if (descriptor.CurrentMenu != menu && descriptor.CurrentMenu != null)
+                    pageStarts.Remove(descriptor.CurrentMenu);
+            }
+            return activated;
+        }
+
+        internal bool BackExpression()
+        {
+            if (!HasExpressions) return false;
+            if (descriptor.ActivePuppet != null) return descriptor.Back();
+            var menu = descriptor.CurrentMenu;
+            int start = PageFor(menu).Start;
+            if (start == 0) return descriptor.Back();
+            pageStarts[menu] = start - ExpressionPage.Step;
+            return true;
+        }
+
+        internal void CloseExpressions()
+        {
+            pageStarts.Clear();
+            if (descriptor != null) descriptor.CloseMenu();
+        }
         private float HoldSeconds => owner.HandMenuHoldSeconds;
         internal ImitatedDescriptor Expressions => HasExpressions ? descriptor : null;
         internal bool ShowingExpressions => side >= 0 && section == Section.Expression;
-
-        internal void RefreshHandAdjustPage()
-        {
-            if (side >= 0 && (section == Section.HandAdjust || IsHandPage(section) || IsOffset(section)))
-                DrawPage();
-        }
 
         internal void RefreshExpressionPage()
         {
@@ -64,6 +156,7 @@ namespace VMCReplaceAvatar.Menus
         internal string ConfirmationLabel => owner.HandMenuConfirmOnTilt ? "Confirm\nFull tilt" : "Confirm\nTrigger";
         private Text locomotionLabel;
         private Text handAdjustLabel;
+        private Text handDebugLabel;
         private Text confirmLabel;
         private Section section;
         private ReplaceAvatar owner;
@@ -123,6 +216,7 @@ namespace VMCReplaceAvatar.Menus
             owner = plugin;
             layer = menuLayer;
             descriptor = target;
+            pageStarts.Clear();
             hands[0] = animator?.GetBoneTransform(HumanBodyBones.LeftHand);
             hands[1] = animator?.GetBoneTransform(HumanBodyBones.RightHand);
             for (int i = 0; i < hands.Length; i++)
@@ -265,8 +359,7 @@ namespace VMCReplaceAvatar.Menus
                     }
                     break;
                 case Section.Expression:
-                    if (!HasExpressions || !descriptor.Activate(index)) return;
-                    activatedIndex = index;
+                    if (!ActivateExpression(index)) return;
                     break;
                 case Section.Setting:
                     if (index == 0) section = Section.MenuSize;
@@ -279,6 +372,8 @@ namespace VMCReplaceAvatar.Menus
                     break;
                 case Section.LeftHand:
                 case Section.RightHand:
+                case Section.LeftRotation:
+                case Section.RightRotation:
                     section = HandAxes(section)[index];
                     break;
                 case Section.Calibration:
@@ -326,22 +421,20 @@ namespace VMCReplaceAvatar.Menus
         private void Back()
         {
             if (section == Section.Top) { Close(); return; }
-            if (IsOffset(section))
-                section = IsLeftPage(section) ? Section.LeftHand : Section.RightHand;
-            else if (IsHandPage(section))
-                section = Section.HandAdjust;
+            if (IsOffset(section) || IsHandPage(section))
+                section = HandParent(section);
             else if (section == Section.MenuSize || section == Section.HandAdjust)
                 section = Section.Setting;
             else if (section == Section.LoadAvatar && historyStart > 0)
                 historyStart -= PageSize;
-            else if (section != Section.Expression || !HasExpressions || !descriptor.Back())
+            else if (section != Section.Expression || !BackExpression())
                 section = Section.Top;
             DrawPage();
         }
 
         private void Close()
         {
-            if (side >= 0 && section == Section.Expression && descriptor != null) descriptor.CloseMenu();
+            if (side >= 0 && section == Section.Expression) CloseExpressions();
             side = -1;
             controller = null;
             ClearPanel();
@@ -353,6 +446,7 @@ namespace VMCReplaceAvatar.Menus
             confirmLabel = null;
             locomotionLabel = null;
             handAdjustLabel = null;
+            handDebugLabel = null;
             stickDot = null;
             if (mount != null)
             {
@@ -414,7 +508,8 @@ namespace VMCReplaceAvatar.Menus
                 return;
             }
             if (panel == null || (section == Section.Expression &&
-                (descriptor.CurrentMenu != page || editing != (descriptor.ActivePuppet != null))))
+                (descriptor.CurrentMenu != page || drawnPage.Start != PageFor(page).Start ||
+                 editing != (descriptor.ActivePuppet != null))))
             {
                 DrawPage();
                 if (side < 0) return;
@@ -428,6 +523,7 @@ namespace VMCReplaceAvatar.Menus
                 confirmLabel.text = ConfirmationLabel;
             if (locomotionLabel != null) locomotionLabel.text = owner.LocomotionLabel;
             if (handAdjustLabel != null) handAdjustLabel.text = owner.HandAdjustLabel;
+            if (handDebugLabel != null) handDebugLabel.text = owner.HandDebugLabel;
 
             if (editing)
             {
@@ -441,7 +537,7 @@ namespace VMCReplaceAvatar.Menus
                     if (sizing) puppetValue.x = owner.ReadDial(section);
                     if (armed)
                     {
-                        float value = dial.Update(puppetValue.x, axis.x, axis.y);
+                        float value = dial.Update(puppetValue.x, axis.x, axis.y, snap: !sizing);
                         if (value != puppetValue.x)
                         {
                             puppetValue.x = value;
@@ -479,9 +575,9 @@ namespace VMCReplaceAvatar.Menus
         {
             for (int i = 0; i < slots.Length; i++)
             {
-                var control = i < firstControl || page == null ? null : page.controls[i - firstControl];
+                var control = drawnPage.Control(page, i - firstControl);
                 bool fullTilt = confirmLabel != null && i == firstControl + 1 && owner.HandMenuConfirmOnTilt;
-                bool adjusted = handAdjustLabel != null && i == firstControl && owner.HandAdjustEnabled;
+                bool adjusted = section == Section.HandAdjust && owner.HandOptionActive(i - firstControl);
                 slots[i].color = (fullTilt || adjusted) && i != index ? new Color(0.02f, 0.55f, 0.4f) : SlotColor(control, i == index);
             }
         }
@@ -611,6 +707,7 @@ namespace VMCReplaceAvatar.Menus
             background.color = new Color(0.035f, 0.065f, 0.12f, 0.94f);
             center = Label(Vector2.zero, "", 210, 110);
             page = section == Section.Expression ? descriptor.CurrentMenu : null;
+            drawnPage = PageFor(page);
             editing = IsSettingsDial(section) || (page != null && descriptor.ActivePuppet != null);
             firstControl = section == Section.Top ? 0 : 1;
             switch (section)
@@ -631,6 +728,14 @@ namespace VMCReplaceAvatar.Menus
                 case Section.RightX:
                 case Section.RightY:
                 case Section.RightZ:
+                case Section.LeftRotation:
+                case Section.RightRotation:
+                case Section.LeftRX:
+                case Section.LeftRY:
+                case Section.LeftRZ:
+                case Section.RightRX:
+                case Section.RightRY:
+                case Section.RightRZ:
                     labels = owner.HandAdjustLabels(section);
                     break;
                 case Section.Calibration:
@@ -640,7 +745,9 @@ namespace VMCReplaceAvatar.Menus
                     labels = HistoryLabels(history, historyStart);
                     break;
                 default:
-                    labels = page.controls.ConvertAll(c => c?.name).ToArray();
+                    labels = new string[drawnPage.Count];
+                    for (int i = 0; i < labels.Length; i++)
+                        labels[i] = drawnPage.IsMore(i) ? ExpressionPage.More : drawnPage.Control(page, i)?.name;
                     break;
             }
             int dialSlot = -1;
@@ -664,7 +771,7 @@ namespace VMCReplaceAvatar.Menus
                         Close();
                         return;
                     }
-                    dialSlot = firstControl + controlIndex;
+                    dialSlot = firstControl + controlIndex - drawnPage.Start;
                 }
                 else
                 {
@@ -698,7 +805,7 @@ namespace VMCReplaceAvatar.Menus
                     Label(pos, "Back", 126, 90);
                     continue;
                 }
-                var control = page == null ? null : page.controls[i - firstControl];
+                var control = drawnPage.Control(page, i - firstControl);
                 bool icon = control?.icon != null;
                 if (icon) Graphic<RawImage>(pos + Vector2.up * 21, 78, 78).texture = control.icon;
                 var label = Label(pos - Vector2.up * (icon ? 43 : 0), labels[i - firstControl], 126, icon ? 42 : 90);
@@ -708,6 +815,8 @@ namespace VMCReplaceAvatar.Menus
                     locomotionLabel = label;
                 if (section == Section.HandAdjust && i == firstControl)
                     handAdjustLabel = label;
+                if (section == Section.HandAdjust && i == firstControl + 3)
+                    handDebugLabel = label;
             }
         }
     }

@@ -11,12 +11,12 @@ namespace VMCReplaceAvatar.Motion
         private readonly List<(Transform source, Transform target, Quaternion offset)> fingers =
             new List<(Transform, Transform, Quaternion)>(15);
         private Transform poseWrist;
-        private Quaternion updateRotation;
+        private readonly Quaternion wristInController;
         private readonly bool left;
         private readonly Quaternion upperRest, elbowRest;
         private readonly Quaternion handInForearm;
         private readonly List<Transform> knuckles = new List<Transform>(5);
-        private Quaternion wristOffset;
+        private Quaternion fingerReferenceOffset;
         private Vector3 lastBend;
         private float wristTwist;
         internal bool Active { get; private set; }
@@ -36,7 +36,10 @@ namespace VMCReplaceAvatar.Motion
             if (upper != null) upperRest = upper.localRotation;
             if (elbow != null) elbowRest = elbow.localRotation;
             if (elbow != null && wrist != null)
+            {
                 handInForearm = Quaternion.Inverse(elbow.rotation) * wrist.rotation;
+                wristInController = BindWrist(avatar, left, wrist, elbow);
+            }
 
             // Humanoid fingers are ordered proximal/intermediate/distal per digit.
             var first = left ? HumanBodyBones.LeftThumbProximal : HumanBodyBones.RightThumbProximal;
@@ -47,6 +50,25 @@ namespace VMCReplaceAvatar.Motion
             }
         }
 
+        // +Z follows the fingers, +Y points toward the thumb on either hand.
+        // Capture in avatar rest space, independent of the tracking model and activation pose.
+        private static Quaternion BindWrist(Animator avatar, bool left, Transform wrist, Transform elbow)
+        {
+            var middle = avatar.GetBoneTransform(left ? HumanBodyBones.LeftMiddleProximal : HumanBodyBones.RightMiddleProximal);
+            var index = avatar.GetBoneTransform(left ? HumanBodyBones.LeftIndexProximal : HumanBodyBones.RightIndexProximal);
+            var little = avatar.GetBoneTransform(left ? HumanBodyBones.LeftLittleProximal : HumanBodyBones.RightLittleProximal);
+            var forward = middle != null ? middle.position - wrist.position :
+                index != null && little != null ? (index.position + little.position) * 0.5f - wrist.position :
+                wrist.position - elbow.position;
+            if (!ScaleSync.IsFinite(forward) || forward.sqrMagnitude < 1e-8f) return Quaternion.identity;
+            var thumb = index != null && little != null ? index.position - little.position : avatar.transform.forward;
+            thumb = Vector3.ProjectOnPlane(thumb, forward);
+            if (!ScaleSync.IsFinite(thumb) || thumb.sqrMagnitude < 1e-8f)
+                thumb = Vector3.Cross(avatar.transform.up, forward) * (left ? 1f : -1f);
+            if (thumb.sqrMagnitude < 1e-8f) thumb = avatar.transform.forward;
+            return Quaternion.Inverse(Quaternion.LookRotation(forward, thumb)) * wrist.rotation;
+        }
+
         internal void AddConstraint(RotationConstraint constraint, Transform poseBone, Quaternion offset)
         {
             constraints.Add(constraint);
@@ -54,7 +76,7 @@ namespace VMCReplaceAvatar.Motion
             if (bone == wrist)
             {
                 poseWrist = poseBone;
-                wristOffset = offset;
+                fingerReferenceOffset = offset;
             }
             else if (bone != upper && bone != elbow)
             {
@@ -79,24 +101,20 @@ namespace VMCReplaceAvatar.Motion
             SetTracking(tracked);
         }
 
-        internal bool Solve(Vector3 target, Quaternion controllerRotation, bool beforeRender, bool trackFingers)
+        internal bool Solve(Vector3 target, Quaternion controllerRotation, Quaternion localCorrection, bool trackFingers)
         {
-            if (upper == null || elbow == null || wrist == null || sourceUpper == null ||
-                sourceElbow == null || sourceWrist == null || poseWrist == null) return false;
+            if (upper == null || elbow == null || wrist == null) return false;
             var root = upper.position;
             var a = Vector3.Distance(root, elbow.position);
             var b = Vector3.Distance(elbow.position, wrist.position);
-            var hint = Vector3.ProjectOnPlane(sourceElbow.position - sourceUpper.position,
-                sourceWrist.position - sourceUpper.position);
+            var hint = sourceUpper != null && sourceElbow != null && sourceWrist != null
+                ? Vector3.ProjectOnPlane(sourceElbow.position - sourceUpper.position,
+                    sourceWrist.position - sourceUpper.position) : Vector3.zero;
             if (!ScaleSync.IsFinite(hint) || hint.sqrMagnitude < 0.000025f)
                 hint = lastBend.sqrMagnitude > 0f ? lastBend :
                     upper.root.TransformDirection(new Vector3(left ? -0.25f : 0.25f, -1, -1));
 
-            // VMC supplies the calibrated hand frame. Only add SteamVR motion since
-            // the pose update, never the avatar's transient rotation at activation.
-            if (!Active || !beforeRender) updateRotation = controllerRotation;
-            var delta = beforeRender ? controllerRotation * Quaternion.Inverse(updateRotation) : Quaternion.identity;
-            var handRotation = delta * poseWrist.rotation * wristOffset;
+            var handRotation = controllerRotation * localCorrection * wristInController;
             if (!(Mathf.Abs(Quaternion.Dot(handRotation, handRotation) - 1f) < 0.01f)) return false;
 
             // Use the live scaled hand geometry, rotated into the desired hand frame.
@@ -128,9 +146,13 @@ namespace VMCReplaceAvatar.Motion
             upper.rotation = Quaternion.AngleAxis(wristTwist * 0.25f, upperAxis) * upper.rotation;
             elbow.rotation = Quaternion.AngleAxis(wristTwist * 0.5f, axis) * forearmRotation;
             wrist.rotation = handRotation;
-            if (trackFingers)
+            if (trackFingers && poseWrist != null)
+            {
+                // Retain finger articulation relative to the source wrist, not its world pose.
+                var delta = handRotation * Quaternion.Inverse(poseWrist.rotation * fingerReferenceOffset);
                 foreach (var finger in fingers)
                     finger.target.rotation = delta * finger.source.rotation * finger.offset;
+            }
             return true;
         }
 
